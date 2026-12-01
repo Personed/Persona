@@ -26,7 +26,39 @@ as_admin() {
   fi
 }
 
-project=${COMPOSE_PROJECT_NAME:-deploy}
+compose_env=
+if [ -f deploy/.env ]; then
+  # The existing Compose project directory is deploy/.
+  compose_env=deploy/.env
+elif [ -f .env ]; then
+  compose_env=.env
+fi
+project=${COMPOSE_PROJECT_NAME:-}
+if [ -z "$project" ] && [ -n "$compose_env" ]; then
+  # Let Compose read .env with its own quoting and interpolation rules.
+  # The config command needs the CLI, but does not contact the engine.
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    configuration=$(docker compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
+  else
+    if ! command -v kiri >/dev/null 2>&1; then
+      sh deploy/install-kiri.sh
+    fi
+    configuration=$(KIRI_SOCKET=/run/kiri/docker.sock kiri compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
+  fi
+  project=$(printf '%s\n' "$configuration" | awk '
+    /^name: / {
+      name = substr($0, 7)
+      gsub(/^[\047"]|[\047"]$/, "", name)
+      print name
+      exit
+    }')
+  unset configuration
+  if [ -z "$project" ]; then
+    echo 'Could not resolve the Compose project name.' >&2
+    exit 1
+  fi
+fi
+project=${project:-deploy}
 case "$project" in
   [a-z0-9]*) ;;
   *) echo 'Invalid COMPOSE_PROJECT_NAME.' >&2; exit 2 ;;
@@ -142,6 +174,9 @@ run_engine() {
 }
 
 run_compose() {
+  if [ -n "$compose_env" ]; then
+    set -- --env-file "$compose_env" "$@"
+  fi
   run_engine compose --project-name "$project" -f "$compose" "$@"
 }
 
@@ -149,6 +184,17 @@ run_compose() {
 run_compose build
 run_compose run --rm --no-deps -v "$PWD:/source:ro" controller $install
 run_compose up -d --wait --wait-timeout 120
+if command -v curl >/dev/null 2>&1; then
+  attempts=0
+  until curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4310/health >/dev/null; do
+    if [ "$attempts" -ge 30 ]; then
+      echo 'Persona passed container health checks but did not respond on port 4310.' >&2
+      exit 1
+    fi
+    attempts=$((attempts + 1))
+    sleep 1
+  done
+fi
 mv -f "$pending" "$state_file"
 owner_code_directory=$(mktemp -d)
 printf '%s\n' 'Persona: http://localhost:4310'

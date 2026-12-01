@@ -27,7 +27,7 @@ sh deploy/install.sh
 
 Linux 服务器需要 systemd 和管理员权限。若 Kiri 尚未安装，脚本会下载固定版本的 Kiri 官方 Linux 软件包并校验 SHA-256；首次安装可能请求 sudo。Persona 用 `kiri compose` 准备镜像、配置和服务；若当前用户不能访问 socket，脚本会通过 sudo 运行 Kiri CLI。`kiri` 组等同 root 权限，只应授予可信管理员。控制端只挂载 Kiri 的 `/run/kiri/docker.sock`。应用默认发布到 `127.0.0.1:4310`，以非 root 运行。Bot 工作容器不挂载控制凭据、服务数据库或容器引擎 socket。任务引擎只取得所选账号的凭据。
 
-更新时请使用原 Compose 项目名，默认是 `deploy`，自定义项目可用 `COMPOSE_PROJECT_NAME` 指定。安装成功后，脚本在当前项目目录的 `data/deploy-engines/` 中按项目保存引擎选择，后续更新会沿用该选择。首次运行时，如果原项目在 Docker 中有数据卷，则保留 Docker。如果两个引擎都有该项目的数据卷且没有保存选择，脚本会要求设置 `PERSONA_DEPLOY_ENGINE=docker` 或 `kiri`。迁移时先停止写入并备份应用、控制端和 Bot 工作卷，恢复到 Kiri 并核对内容及卷名，再用 `PERSONA_DEPLOY_ENGINE=kiri` 启动。两个引擎的同名卷彼此独立。
+更新时请使用原 Compose 项目名，默认是 `deploy`，自定义项目可通过环境变量或 `.env` 中的 `COMPOSE_PROJECT_NAME` 指定。安装成功后，脚本在当前项目目录的 `data/deploy-engines/` 中按项目保存引擎选择，后续更新会沿用该选择。首次运行时，如果原项目在 Docker 中有数据卷，则保留 Docker。如果两个引擎都有该项目的数据卷且没有保存选择，脚本会要求设置 `PERSONA_DEPLOY_ENGINE=docker` 或 `kiri`。迁移时先停止写入并备份应用、控制端和 Bot 工作卷，恢复到 Kiri 并核对内容及卷名，再用 `PERSONA_DEPLOY_ENGINE=kiri` 启动。两个引擎的同名卷彼此独立。
 
 镜像和入口由 `deploy/release.json` 管理。配置保存在 `control-data` 卷。会话、凭据和附件保存在 `app-data` 卷。工作文件使用独立卷；Kiri 为每个新 Bot 准备专用工作容器。
 
