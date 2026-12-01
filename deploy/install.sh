@@ -47,6 +47,15 @@ as_admin() {
 # Kiri ships the systemd unit without starting it during package installation.
 if [ ! -S /run/kiri/docker.sock ]; then
   as_admin systemctl enable --now kiri.service
+  attempts=0
+  until [ -S /run/kiri/docker.sock ]; do
+    if [ "$attempts" -ge 30 ]; then
+      echo 'Kiri did not create its socket. Check journalctl -u kiri.service.' >&2
+      exit 1
+    fi
+    attempts=$((attempts + 1))
+    sleep 1
+  done
 fi
 
 run_kiri() {
