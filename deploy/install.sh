@@ -36,11 +36,24 @@ if ! command -v kiri >/dev/null 2>&1; then
   trap - EXIT
 fi
 
+as_admin() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+
+# Kiri ships the systemd unit without starting it during package installation.
+if [ ! -S /run/kiri/docker.sock ]; then
+  as_admin systemctl enable --now kiri.service
+fi
+
 run_kiri() {
   if [ -w /run/kiri/docker.sock ]; then
     kiri "$@"
   else
-    sudo kiri "$@"
+    as_admin kiri "$@"
   fi
 }
 

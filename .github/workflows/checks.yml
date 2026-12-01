@@ -278,8 +278,9 @@ jobs:
         run: |
           sudo apt-get update
           curl -fsSL https://runkiri.com/install.sh | bash
+          sudo kiri host-access "$(id -un)"
+          # Existing runner processes retain their original groups.
           sudo chgrp "$(id -gn)" /run/kiri/docker.sock
-          sudo chmod 660 /run/kiri/docker.sock
           kiri info
       - name: Build work images
         run: |
