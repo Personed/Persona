@@ -278,7 +278,6 @@ jobs:
         run: |
           sudo apt-get update
           sh deploy/install-kiri.sh
-          sudo systemctl stop docker.socket docker.service
           sudo kiri host-access "$(id -un)"
           # Existing runner processes retain their original groups.
           sudo chgrp "$(id -gn)" /run/kiri/docker.sock
@@ -416,6 +415,11 @@ jobs:
       - name: Report application failure
         if: failure()
         run: |
+          while IFS= read -r proxy; do
+            [ -n "$proxy" ] || continue
+            kiri inspect --format '{{json .State}}' "$proxy" || true
+            kiri logs --tail 40 "$proxy" || true
+          done < <(kiri ps -aq --filter name=-egress)
           kiri inspect --format '{{json .State}}' persona-app-test 2>/dev/null || true
           kiri top persona-app-test -eo pid,stat,comm 2>/dev/null || true
           kiri logs --tail 30 persona-app-test 2>/dev/null || true
