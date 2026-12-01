@@ -42,7 +42,7 @@ function supervisor(
   return { child, next, exited, send, frames, stdout: () => stdout };
 }
 
-test("private protocol routes Docker selection, reports progress, and verifies local pairing without Docker", {
+test("private protocol routes Kiri selection, reports progress, and verifies local pairing without Kiri", {
   timeout: 30_000,
 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "persona-docker-supervisor-"));
@@ -74,7 +74,7 @@ test("private protocol routes Docker selection, reports progress, and verifies l
   await writeFile(
     join(directory, "docker-service.mjs"),
     `export async function startPilotDockerService({progress}) {
-      progress({phase:"checking",message:"Synthetic Docker check"});
+      progress({phase:"checking",message:"Synthetic Kiri check"});
       return {
         origin:${JSON.stringify(origin)},
         pair:async()=>({token:${JSON.stringify(token)},expires:Date.now()+60000}),
@@ -90,7 +90,7 @@ test("private protocol routes Docker selection, reports progress, and verifies l
     assert.deepEqual(await control.next(), {
       type: "progress",
       phase: "checking",
-      message: "Synthetic Docker check",
+      message: "Synthetic Kiri check",
     });
     const ready = await control.next();
     assert.equal(ready.type, "ready");

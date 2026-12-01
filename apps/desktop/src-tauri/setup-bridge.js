@@ -5,7 +5,7 @@ window.personaSetup = Object.freeze({
   submit: (value) =>
     window.__TAURI_INTERNALS__.invoke("setup_submit", { value }),
   cancel: () => window.__TAURI_INTERNALS__.invoke("setup_cancel"),
-  docker: () => window.__TAURI_INTERNALS__.invoke("setup_docker"),
+  kiri: () => window.__TAURI_INTERNALS__.invoke("setup_kiri"),
   progress: (listener) => listeners.add(listener),
 });
 window.addEventListener("persona-setup-progress", (event) => {

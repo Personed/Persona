@@ -15,7 +15,7 @@ import { releaseEntry } from "./layout.mjs";
 async function loadRelease() {
   const value = JSON.parse(await readFile(releaseEntry, "utf8"));
   if (typeof value.workImage !== "string" || !value.workImage)
-    throw new Error("Docker release unavailable");
+    throw new Error("Kiri release unavailable");
   return value;
 }
 
@@ -43,7 +43,7 @@ export async function validatePilotDockerInstallation(
     (await readFile(join(directory, "pilot-profile"), "utf8")) !==
     pilotDockerProfileMarker
   )
-    throw new Error("Not an isolated Docker profile");
+    throw new Error("Not an isolated Kiri profile");
 
   const filename = join(directory, "persona.config.json");
   const config = JSON.parse(await readFile(filename, "utf8"));
@@ -87,7 +87,7 @@ export async function validatePilotDockerInstallation(
     !Number.isInteger(config.workComputer.timeoutSeconds) ||
     config.workComputer.timeoutSeconds < 1
   )
-    throw new Error("Incompatible Docker pilot configuration");
+    throw new Error("Incompatible Kiri pilot configuration");
 
   try {
     const binding = JSON.parse(
@@ -98,7 +98,7 @@ export async function validatePilotDockerInstallation(
       binding.kind !== "process" ||
       binding.deployment !== "container"
     )
-      throw new Error("Incompatible Docker computer binding");
+      throw new Error("Incompatible Kiri computer binding");
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
@@ -141,7 +141,7 @@ export async function validatePilotDockerInstallation(
     (release.proxyImage && template.proxyImage !== release.proxyImage) ||
     config.workComputer.id !== template.id
   )
-    throw new Error("Incompatible Docker work-computer template");
+    throw new Error("Incompatible Kiri work-computer template");
 
   for (const name of ["controller-token", "desktop-token"]) {
     if (
@@ -149,7 +149,7 @@ export async function validatePilotDockerInstallation(
         (await readFile(join(directory, name), "utf8")).trim(),
       )
     )
-      throw new Error("Invalid Docker profile credential");
+      throw new Error("Invalid Kiri profile credential");
   }
 
   const stack = JSON.parse(
@@ -165,7 +165,7 @@ export async function validatePilotDockerInstallation(
     typeof stack.directory !== "string" ||
     !isAbsolute(stack.directory)
   )
-    throw new Error("Invalid Docker profile stack metadata");
+    throw new Error("Invalid Kiri profile stack metadata");
 
   const service = JSON.parse(
     await readFile(join(directory, "service.json"), "utf8"),
@@ -207,7 +207,7 @@ export async function validatePilotDockerInstallation(
     service.workComputer.network !== config.workComputer.network ||
     service.workComputer.timeoutSeconds !== config.workComputer.timeoutSeconds
   )
-    throw new Error("Incompatible Docker service configuration");
+    throw new Error("Incompatible Kiri service configuration");
 
   const compose = JSON.parse(
     await readFile(join(directory, "compose.json"), "utf8"),
@@ -222,11 +222,11 @@ export async function validatePilotDockerInstallation(
     !exactKeys(compose.networks.control, ["internal"]) ||
     compose.networks.control.internal !== true
   )
-    throw new Error("Incompatible Docker images");
+    throw new Error("Incompatible Kiri images");
 
   if (computers) {
     if (!Array.isArray(computers))
-      throw new Error("Incompatible saved Docker computers");
+      throw new Error("Incompatible saved Kiri computers");
     const controllers = computers.filter(
       ({ config: computer }) => computer.kind !== "process",
     );
@@ -239,7 +239,7 @@ export async function validatePilotDockerInstallation(
           computer.network !== network,
       )
     )
-      throw new Error("Incompatible saved Docker computers");
+      throw new Error("Incompatible saved Kiri computers");
   }
 
   if (computers && manifest !== undefined) {
@@ -250,7 +250,7 @@ export async function validatePilotDockerInstallation(
       typeof manifest.workComputer !== "object" ||
       Array.isArray(manifest.workComputer)
     )
-      throw new Error("Incompatible Docker backup manifest");
+      throw new Error("Incompatible Kiri backup manifest");
     const saved = computers
       .filter(({ config: computer }) => computer.kind !== "process")
       .map(({ id }) => id)
@@ -262,7 +262,7 @@ export async function validatePilotDockerInstallation(
           typeof entry.id !== "string" ||
           typeof entry.archive !== "string"
         )
-          throw new Error("Incompatible Docker backup manifest");
+          throw new Error("Incompatible Kiri backup manifest");
         return entry.id;
       })
       .sort();
@@ -271,7 +271,7 @@ export async function validatePilotDockerInstallation(
       (manifest.workComputer.archive !== undefined &&
         manifest.workComputer.archive !== "work-computer.tar")
     )
-      throw new Error("Incompatible Docker backup manifest");
+      throw new Error("Incompatible Kiri backup manifest");
   }
 }
 
@@ -307,13 +307,13 @@ export async function importPilotDockerBackup(
   await assertNoDockerLinks(join(paths.directory, ".."));
   try {
     await lstat(paths.directory);
-    throw new Error("O perfil Docker de destino já existe.");
+    throw new Error("O perfil Kiri de destino já existe.");
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
   await mkdir(paths.lock, { mode: 0o700 }).catch((error) => {
     if (error.code === "EEXIST")
-      throw new Error("O perfil Docker de destino já está bloqueado.");
+      throw new Error("O perfil Kiri de destino já está bloqueado.");
     throw error;
   });
   const owner = join(paths.lock, "owner");

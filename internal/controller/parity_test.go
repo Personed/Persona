@@ -55,14 +55,16 @@ func TestParseDockerConfigMatchesZod(t *testing.T) {
 	}
 }
 
-func TestChannelCommandsResolveDocker(t *testing.T) {
-	want := "docker"
+func TestChannelCommandsResolveKiri(t *testing.T) {
+	t.Setenv("PERSONA_CONTAINER_ENGINE", "kiri")
+	t.Setenv("PERSONA_CONTAINER_ENGINE_CLIENT", "")
+	want := "kiri"
 	if runtime.GOOS == "windows" {
 		dir := t.TempDir()
 		t.Setenv("LOCALAPPDATA", dir)
 		t.Setenv("PATH", dir)
 		t.Setenv("NoDefaultCurrentDirectoryInExePath", "1")
-		want = filepath.Join(dir, "Programs", "DockerDesktop", "resources", "bin", "docker.exe")
+		want = filepath.Join(dir, "Kiri", "bin", "kiri.exe")
 		if err := os.MkdirAll(filepath.Dir(want), 0o755); err != nil {
 			t.Fatal(err)
 		}

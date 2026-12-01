@@ -272,9 +272,9 @@ export const translations: Record<Language, Record<string, string>> = {
     查看详情: "Ver detalhes",
     关闭详情: "Fechar detalhes",
     "正在处理…": "Processando…",
-    "添加 Docker 电脑": "Adicionar computador Docker",
-    "连接已准备好工作环境的 Docker 主机。":
-      "Conectar a um host Docker com ambiente preparado.",
+    "添加 Kiri 电脑": "Adicionar computador Kiri",
+    "连接已准备好工作环境的 Kiri 主机。":
+      "Conectar a um host Kiri com ambiente de trabalho preparado.",
     "正在添加…": "Adicionando…",
     添加电脑: "Adicionar computador",
     工作根目录: "Diretório de trabalho",
@@ -359,29 +359,20 @@ export const translations: Record<Language, Record<string, string>> = {
     "命令和文件工具使用服务进程的系统权限。工作目录不提供安全隔离。仅在信任 Bot 的任务时授权。":
       "Comandos e ferramentas de arquivo usam permissões de sistema do processo do serviço. O diretório de trabalho não fornece isolamento de segurança. Autorize apenas se confiar nas tarefas do Bot.",
     "电脑添加未确认。": "Adição do computador não confirmada.",
-    "使用已准备 Pi 工作镜像的 Docker 主机。远程电脑通过 SSH 接入。选择网络策略后，Bot 按该策略访问网站。":
-      "Use um host Docker com a imagem Pi preparada. Computadores remotos conectam-se via SSH. O Bot acessará a internet conforme a política de rede.",
-    "准备本地 Docker 镜像": "Preparar imagem Docker local",
-    "Docker 准备未完成。": "Preparação do Docker não concluída.",
-    "无法连接 Docker。请安装并启动 Docker Desktop，然后重试。":
-      "Não foi possível conectar ao Docker. Certifique-se de que o Docker Desktop está em execução e tente novamente.",
-    "请将 Docker 切换为 Linux 容器模式。":
-      "Alterne o Docker para o modo de contêineres Linux.",
-    "安装文件缺少 Docker 运行包。请重新安装 Persona。":
-      "Arquivos de instalação não contêm o pacote Docker. Reinstale o Persona.",
+    "使用 Kiri 管理的工作容器。远程电脑通过 SSH 接入。Bot 的隔离环境包含桌面和 Chromium 浏览器。":
+      "Use contêineres de trabalho gerenciados pelo Kiri. Hosts remotos conectam-se via SSH. O ambiente isolado do Bot inclui desktop e Chromium.",
+    "准备本地 Kiri 镜像": "Preparar imagem local do Kiri",
+    "Kiri 准备未完成。": "Preparação do Kiri não concluída.",
     "首次准备可能需要几分钟…":
       "A preparação inicial pode levar alguns minutos…",
     "正在启动 Persona…": "Iniciando Persona…",
     "Persona 已启动。": "Persona iniciado.",
-    "正在检查 Docker 和目录权限…":
-      "Verificando o Docker e permissões de diretório…",
-    "正在准备 Linux 工作镜像…": "Preparando imagens de trabalho Linux…",
     "无法执行安装命令。请检查运行环境和权限。":
       "Não foi possível executar o comando de instalação. Verifique o ambiente e as permissões.",
     "安装步骤未完成。请检查网络和运行环境后重试。":
       "Etapa de instalação não concluída. Verifique a rede e o ambiente e tente novamente.",
-    "电脑控制请求未完成。请检查 Docker、SSH 主机密钥和权限；核对实际状态后再重试。":
-      "Requisição de controle do computador não concluída. Verifique o Docker, chaves de host SSH e permissões.",
+    "电脑控制请求未完成。请检查 Kiri、SSH 主机密钥和权限；核对实际状态后再重试。":
+      "Requisição de controle do computador não concluída. Verifique o Kiri, as chaves de host SSH e as permissões.",
     电脑名称: "Nome do computador",
     电脑标识: "Identificador do computador",
     工作镜像: "Imagem de trabalho",
@@ -390,11 +381,9 @@ export const translations: Record<Language, Record<string, string>> = {
     "允许 HTTP(S) 网站": "Permitir sites HTTP(S)",
     受限公网出网: "Saída de internet restrita",
     代理镜像: "Imagem de proxy",
-    "Docker 主机需要安装 Persona 出网防火墙规则。":
-      "O host Docker deve ter as regras de firewall de saída do Persona instaladas.",
-    "Docker 位置": "Localização do Docker",
-    "本地 Docker": "Docker local",
-    "远程 Docker": "Docker remoto",
+    "Kiri 位置": "Localização do Kiri",
+    "本地 Kiri": "Kiri local",
+    "远程 Kiri": "Kiri remoto",
     "SSH 主机": "Host SSH",
     "SSH 用户": "Usuário SSH",
     主机密钥文件路径: "Caminho do arquivo known_hosts",
@@ -532,10 +521,9 @@ export const translations: Record<Language, Record<string, string>> = {
     专用隔离电脑: "Computador isolado exclusivo",
     "访问 Persona 运行环境中的命令和文件。":
       "Acessa os comandos e arquivos do ambiente onde o Persona está rodando.",
-    "与其他 Bot 共享文件。需要 Docker。":
-      "Compartilha arquivos com outros Bots. Requer Docker.",
-    "仅此 Bot 使用。需要 Docker。":
-      "Dedicado apenas para este Bot. Requer Docker.",
+    "与其他 Bot 共享文件。需要 Kiri。":
+      "Compartilha arquivos com outros Bots. Requer Kiri.",
+    "仅此 Bot 使用。需要 Kiri。": "Dedicado apenas para este Bot. Requer Kiri.",
     "确认后，你允许 Bot 在此环境中运行命令并管理文件。":
       "Ao confirmar, você permite que o Bot execute comandos e gerencie arquivos neste ambiente.",
     "确认后，将准备镜像。对话仍保存在 Persona。":
@@ -545,6 +533,13 @@ export const translations: Record<Language, Record<string, string>> = {
     "正在准备环境并绑定 Bot…": "Preparando ambiente e vinculando o Bot…",
     "电脑准备失败，请重试。":
       "Falha na preparação do computador. Tente novamente.",
+    "每个 Bot 都需要一个独立的 Kiri 工作环境。":
+      "Cada Bot precisa de um ambiente Kiri exclusivo.",
+    "Persona 会为每个 Bot 自动准备独立的 Kiri 容器，其中包含桌面和浏览器。":
+      "O Persona prepara automaticamente um contêiner Kiri exclusivo com desktop e navegador para cada Bot.",
+    "正在安装 Kiri 并准备 Bot 容器…":
+      "Instalando o Kiri e preparando o contêiner do Bot…",
+    "正在自动准备 Bot 容器…": "Preparando automaticamente o contêiner do Bot…",
     "准备中…": "Preparando…",
     授权并继续: "Autorizar e Continuar",
     准备隔离电脑: "Preparar computador isolado",
@@ -721,6 +716,13 @@ export const translations: Record<Language, Record<string, string>> = {
     停止生成: "Stop generating",
     "正在停止…": "Stopping…",
     重试: "Retry",
+    "每个 Bot 都需要一个独立的 Kiri 工作环境。":
+      "Each Bot needs its own isolated Kiri work environment.",
+    "Persona 会为每个 Bot 自动准备独立的 Kiri 容器，其中包含桌面和浏览器。":
+      "Persona automatically prepares a dedicated Kiri container with a desktop and browser for each Bot.",
+    "正在安装 Kiri 并准备 Bot 容器…":
+      "Installing Kiri and preparing the Bot container…",
+    "正在自动准备 Bot 容器…": "Preparing the Bot container automatically…",
     重新发送: "Resend",
     已连接: "Connected",
     "正在连接…": "Connecting…",
@@ -933,8 +935,19 @@ export const translations: Record<Language, Record<string, string>> = {
     查看详情: "View details",
     关闭详情: "Close details",
     "正在处理…": "Processing…",
-    "添加 Docker 电脑": "Add Docker computer",
-    "连接已准备好工作环境的 Docker 主机。": "Connect to prepared Docker host.",
+    "添加 Kiri 电脑": "Add Kiri computer",
+    "连接已准备好工作环境的 Kiri 主机。":
+      "Connect to a Kiri host with a prepared work environment.",
+    "使用 Kiri 管理的工作容器。远程电脑通过 SSH 接入。Bot 的隔离环境包含桌面和 Chromium 浏览器。":
+      "Use work containers managed by Kiri. Remote hosts connect over SSH. Each Bot's isolated environment includes a desktop and Chromium browser.",
+    "准备本地 Kiri 镜像": "Prepare local Kiri images",
+    "Kiri 准备未完成。": "Kiri preparation did not complete.",
+    "Kiri 位置": "Kiri location",
+    "本地 Kiri": "Local Kiri",
+    "远程 Kiri": "Remote Kiri",
+    "与其他 Bot 共享文件。需要 Kiri。":
+      "Share files with other Bots. Requires Kiri.",
+    "仅此 Bot 使用。需要 Kiri。": "Dedicated to this Bot. Requires Kiri.",
     "正在添加…": "Adding…",
     添加电脑: "Add computer",
     工作根目录: "Work root directory",

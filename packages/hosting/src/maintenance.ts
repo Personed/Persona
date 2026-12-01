@@ -183,7 +183,7 @@ async function dockerVolumeExists(config: DockerConfig) {
     "--format",
     "{{.Name}}",
   ]);
-  if (!program) throw new Error("Docker 不可用。");
+  if (!program) throw new Error("Kiri 不可用。");
   const output = await runCommand(program, args);
   return output.split(/\r?\n/).includes(config.volume);
 }
@@ -214,7 +214,7 @@ async function archiveComputer(
       "create",
       config.volume,
     ]);
-    if (!program) throw new Error("Docker 不可用。");
+    if (!program) throw new Error("Kiri 不可用。");
     await runCommand(program, args);
   }
   const command = hostCommand(config, [
@@ -386,7 +386,7 @@ export async function backupInstallation(
     let workComputerArchive: string | undefined;
     if (config.workComputer?.kind === "docker") {
       if (config.workComputer.ssh)
-        throw new Error("远程 Docker 工作电脑模板暂不支持迁移。");
+        throw new Error("远程 Kiri 工作电脑模板暂不支持迁移。");
       if (await dockerVolumeExists(config.workComputer)) {
         workComputerArchive = "work-computer.tar";
         await archiveComputer(
@@ -406,7 +406,7 @@ export async function backupInstallation(
         controllerFile,
       ).computer;
       if (template.kind !== "docker" || template.ssh)
-        throw new Error("工作电脑模板不兼容 Docker 备份。");
+        throw new Error("工作电脑模板不兼容 Kiri 备份。");
       if (await dockerVolumeExists(template)) {
         workComputerArchive = "work-computer.tar";
         await archiveComputer(
@@ -499,7 +499,7 @@ export async function restoreInstallation(
 ) {
   if (options.requirePilotDockerProfile && !options.validateInstallation)
     throw new Error(
-      "Docker piloto exige validação do perfil antes da restauração.",
+      "O perfil Kiri piloto exige validação antes da restauração.",
     );
   const target = resolve(destination);
   try {
@@ -562,7 +562,9 @@ export async function restoreInstallation(
       options.requirePilotDockerProfile &&
       (manifest.version !== 2 || !Array.isArray(manifest.computers))
     )
-      throw new Error("Docker piloto exige um backup compatível versão 2.");
+      throw new Error(
+        "O perfil piloto Kiri exige um backup compatível versão 2.",
+      );
     const workComputerArchive = manifest.workComputer?.archive;
     if (
       manifest.workComputer !== undefined &&
@@ -669,7 +671,7 @@ export async function restoreInstallation(
         manifest.workComputer === undefined ||
         sourceConfig.workComputer.ssh
       )
-        throw new Error("该备份未包含可安全迁移的 Docker 工作电脑模板。");
+        throw new Error("该备份未包含可安全迁移的 Kiri 工作电脑模板。");
       if (workComputerArchive) {
         const volume = await archiveComputer(
           { ...sourceConfig.workComputer },
@@ -692,7 +694,9 @@ export async function restoreInstallation(
         controllerFile,
       ).computer;
       if (template.kind !== "docker" || template.ssh)
-        throw new Error("Docker piloto contém template incompatível.");
+        throw new Error(
+          "O perfil piloto Kiri contém um template incompatível.",
+        );
       const volume = manifest.workComputer?.archive
         ? await archiveComputer(
             template,

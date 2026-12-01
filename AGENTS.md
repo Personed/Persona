@@ -39,6 +39,13 @@ Pi Durable 1.4.0 stores Bot tasks. Native Harness processes own model loops. Per
 | `internal/` | Go packages, one domain each. `store`, `engine`, `tools`, `computer`, and `hosting` hold the shared interfaces. |
 | `contracts/api` | Frozen API wire contract and recorded fixtures for the Go service. |
 
+## Stack migration direction
+
+- Rust is the primary target for new core/runtime and desktop work. Prefer Rust when replacing Node components; use Go for service modules where the existing Go implementation and compatibility coverage are the better fit.
+- Avoid adding new Node/TypeScript backend behavior where Rust or Go can own it without increasing compatibility risk. Keep the existing web UI on its current stack until a Rust-based UI can preserve its features and accessibility.
+- Do not add an Electron client. The Tauri/Rust desktop shell is the supported desktop direction.
+- The Go migration section below applies to the existing Go service port; it does not override Rust as the default for new core work.
+
 ## Go migration
 
 - The root Go module `github.com/Personed/Persona` replaces the TypeScript backend piece by piece. Both coexist until the TypeScript backend is removed. See [contracts/api/README.md](contracts/api/README.md).

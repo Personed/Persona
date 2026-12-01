@@ -20,7 +20,7 @@ vi.mock("node:child_process", async () => {
   const execFile = Object.assign(vi.fn(), {
     [promisify.custom]: async (program: string, args: string[]) => {
       mocks.calls.push({ program, args: [...args] });
-      if (program === "docker" && args[0] === "container" && args[1] === "ls")
+      if (program === "kiri" && args[0] === "container" && args[1] === "ls")
         return { stdout: "", stderr: "" };
       return { stdout: "", stderr: "" };
     },
@@ -61,7 +61,7 @@ function fakeChild(program: string, args: string[]) {
     },
   });
   queueMicrotask(() => {
-    if (program !== "docker") {
+    if (program !== "kiri") {
       child.stdout.once("end", finish);
       child.stdout.push(null);
       return;
@@ -133,7 +133,7 @@ async function fixture(volume: string) {
   return { directory, root, tarDirectory };
 }
 
-test("Docker work template backup archives read-only and restores into a new volume", async () => {
+test("Kiri work template backup archives read-only and restores into a new volume", async () => {
   const f = await fixture("source-volume");
   mocks.volumes.add("source-volume");
   const archive = join(f.directory, "backup.persona");
@@ -189,7 +189,7 @@ test("Docker work template backup archives read-only and restores into a new vol
   }
 });
 
-test("staging validation fails before Docker volume creation or publication", async () => {
+test("staging validation fails before Kiri volume creation or publication", async () => {
   const f = await fixture("source-volume");
   mocks.volumes.add("source-volume");
   try {
@@ -219,7 +219,7 @@ test("staging validation fails before Docker volume creation or publication", as
   }
 });
 
-test("remote Docker work template backup is rejected", async () => {
+test("remote Kiri work template backup is rejected", async () => {
   const f = await fixture("remote-volume");
   const archive = join(f.directory, "backup.persona");
   try {
@@ -243,7 +243,7 @@ test("remote Docker work template backup is rejected", async () => {
     );
     await expect(
       backupInstallation(f.root, archive, "synthetic-password"),
-    ).rejects.toThrow("远程 Docker");
+    ).rejects.toThrow("远程 Kiri");
     await expect(readFile(archive)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await rm(f.directory, { recursive: true, force: true });
@@ -251,7 +251,7 @@ test("remote Docker work template backup is rejected", async () => {
   }
 });
 
-test("Docker work template without a source volume restores a fresh unmapped volume", async () => {
+test("Kiri work template without a source volume restores a fresh unmapped volume", async () => {
   const f = await fixture("missing-volume");
   const archive = join(f.directory, "backup.persona");
   const password = "synthetic-password";
@@ -278,7 +278,7 @@ test("Docker work template without a source volume restores a fresh unmapped vol
   }
 });
 
-test("Docker controller-template backup is validated before volume creation and restores to a new volume", async () => {
+test("Kiri controller-template backup is validated before volume creation and restores to a new volume", async () => {
   const directory = await mkdtemp(
     join(tmpdir(), "persona-controller-template-backup-"),
   );

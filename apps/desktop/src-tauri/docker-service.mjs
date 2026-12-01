@@ -76,7 +76,14 @@ export async function startPilotDockerService({
   try {
     signal.throwIfAborted();
     const { LocalStack, release } = await load();
-    stack = new LocalStack(lease.paths.directory, release);
+    // Existing desktop profile names stay stable while the runtime moves to Kiri.
+    stack = new LocalStack(
+      lease.paths.directory,
+      release,
+      undefined,
+      undefined,
+      "kiri",
+    );
     const { origin } = await stack.start(progress, signal);
     const session = await stack.pair();
     const monitor = new AbortController();
@@ -109,7 +116,7 @@ export async function startPilotDockerService({
     if (cleanupError)
       throw new AggregateError(
         [error, cleanupError],
-        "A inicialização Docker falhou e o estado dos contêineres não pôde ser confirmado.",
+        "A inicialização Kiri falhou e o estado dos contêineres não pôde ser confirmado.",
       );
     throw error;
   }

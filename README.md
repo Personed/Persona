@@ -26,14 +26,14 @@ pnpm desktop
 The app guides you through setup:
 
 1. **Choose where Persona runs.** Use this computer or connect to an existing service.
-2. **Choose where your Bot works.** Select its work computer and confirm access to commands and files.
+2. **Create a Bot.** Persona prepares a dedicated Kiri container with a lightweight desktop and Chromium browser.
 3. **Connect an engine.** Choose Pi, Codex, Claude Code, or OpenCode. Connect an account, check the connection, and start chatting.
 
 Persona prepares your first Bot. Later, you can create more Bots with their own names, avatars, instructions, and work computers. Existing setups open directly in chat.
 
-**Run directly** needs no Docker. A Docker work computer needs a running Linux Docker engine and Compose. The first setup can include downloads and builds.
+Persona installs Kiri automatically when it prepares the first local work container, verifies the official installer with a pinned SHA-256 digest, and downloads or builds the desktop and browser image. On Windows, finish Kiri’s first-run setup and choose the included Kiri Linux distribution. Windows may ask for approval to enable WSL2 and require a restart; reopen Persona afterward and it will continue. Kiri’s current beta installer is unsigned, so Windows may also ask you to approve it. Each new Bot receives its own persistent container and work volume.
 
-Windows has desktop tests and a packaging workflow. macOS and Linux have build configurations but still need platform validation. To build an installer, see [Development](#development).
+The packaged desktop installer currently targets Windows. macOS and Linux have build configurations but still need platform validation. To build an installer, see [Development](#development).
 
 ### Browser
 
@@ -84,14 +84,14 @@ Switch engines while the Bot is idle. Chats stay in Persona. Each engine keeps i
 | Work environment | Where the Bot works |
 | :--- | :--- |
 | **Service environment** | On the computer or in the container that runs Persona, with the service account's access. |
-| **Shared isolated computer** | In a Docker work container shared with other Bots. They share its files and system access. |
-| **Separate isolated computer** | In a Docker work container reserved for that Bot, with its own persistent volume. |
+| **Shared isolated computer** | In a Kiri work container shared with other Bots. They share its files and system access. |
+| **Separate isolated computer** | In a Kiri work container reserved for that Bot, with its own persistent volume. |
 
 On a remote service, these choices refer to the service's computer. Separate folders do not isolate Bots. Changing work environments does not copy files.
 
 ### Run on a server
 
-Use the [browser setup](#browser) for native hosting. For Docker hosting, get the source on a Linux server with Docker and Compose running. From the project folder, run:
+Use the [browser setup](#browser) for native hosting. For Kiri hosting, install and start Kiri on a Linux server. From the project folder, run:
 
 ```sh
 sh deploy/install.sh
@@ -113,7 +113,7 @@ You can revoke access later. Pairing grants access; it does not create a network
 - Service-stored credentials use encryption at rest. Chat history, memories, attachments, and native session files do not have whole-store encryption.
 - Desktop tools need a logged-in graphical session that can provide captures. Linux native cursor effects need X11.
 - Scheduled tasks run while the service is on and awake. Closing a client does not stop the service. After a restart, missed repeats are combined into one run.
-- Desktop maintenance supports encrypted backups and manual restore. Docker server deployments need a separate backup of their data volumes after writes stop.
+- Desktop maintenance supports encrypted backups and manual restore. Kiri server deployments need a separate backup of their data volumes after writes stop.
 
 See the [deployment guide](deploy/README.md) for networking, HTTPS, work computers, and backups.
 
@@ -122,7 +122,7 @@ See the [deployment guide](deploy/README.md) for networking, HTTPS, work compute
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-brightgreen)](package.json)
 [![pnpm](https://img.shields.io/badge/pnpm-10.20.0-orange)](package.json)
 
-Persona uses TypeScript, React 19, Vite, and Tauri 3. See [AGENTS.md](AGENTS.md) for module ownership and the development workflow.
+Rust is the primary target for new core and desktop work. The desktop already uses Tauri and Rust, and there is no Electron client. The existing web UI and default service still use React/TypeScript and Node; Go remains an optional service until its application RPCs reach parity. Migrate those modules incrementally while preserving their API contracts. See [AGENTS.md](AGENTS.md) for module ownership and the development workflow.
 
 <details>
 <summary>Development and test commands</summary>
@@ -137,7 +137,7 @@ pnpm exec playwright install chromium --only-shell
 pnpm test:e2e
 ```
 
-On Linux, add `--with-deps` to the browser install command if system dependencies are needed. Standard tests use temporary data and test models. They need no model keys. Real container tests need Docker and run separately.
+On Linux, add `--with-deps` to the browser install command if system dependencies are needed. Standard tests use temporary data and test models. They need no model keys. Real container tests need Kiri and run separately.
 
 Build a desktop installer:
 

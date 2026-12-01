@@ -80,6 +80,7 @@ function BotForm({
           <ComputerLocation
             botId={created.bot.id}
             {...created.setup}
+            autoPrepare
             onBusyChange={onSavingChange}
             onReady={() => setComputerReady(true)}
           />
@@ -111,6 +112,8 @@ function BotForm({
         setError(null);
         try {
           const setup = await client.computer.setup();
+          if (!setup.canIsolate)
+            throw new Error(t("此服务器暂不支持隔离电脑。"));
           const bot = await client.bots.create({
             ...input,
             computerId: null,

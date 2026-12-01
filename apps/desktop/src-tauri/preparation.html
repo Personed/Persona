@@ -13,12 +13,12 @@
   <body>
     <main class="preparation" aria-labelledby="title">
       <div class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span> PERSONA · CONFIGURAÇÃO</div>
-      <h1 id="title">Preparar imagens do Docker</h1>
-      <p class="intro">Antes de continuar, precisamos deixar as imagens necessárias prontas neste computador.</p>
+      <h1 id="title">Preparar ambiente Kiri</h1>
+      <p class="intro">O Persona instala o Kiri quando necessário e prepara automaticamente o contêiner com desktop e navegador para o Bot.</p>
 
       <section class="notice" aria-label="O que acontecerá">
         <span class="notice-mark" aria-hidden="true">i</span>
-        <p>Esta ação verificará se o Docker está disponível e poderá baixar ou construir imagens. O estado do daemon do Docker não será revertido se a preparação for cancelada ou falhar.</p>
+          <p>Na primeira configuração, conclua o assistente do Kiri e escolha Kiri Linux. O Windows pode pedir aprovação para habilitar o WSL2 e reiniciar. Depois, abra o Persona novamente para continuar a preparação automática.</p>
       </section>
 
       <section class="progress-card" aria-label="Andamento da preparação">
@@ -30,7 +30,6 @@
       </section>
 
       <div class="actions">
-        <button class="button button-primary" id="start" type="button" disabled>Preparar imagens</button>
         <button class="button button-secondary" id="cancel" type="button" hidden>Cancelar</button>
       </div>
       <p class="error" id="error" role="alert" aria-live="assertive" hidden></p>

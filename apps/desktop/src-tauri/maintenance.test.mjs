@@ -128,7 +128,7 @@ test("Docker profile validation accepts only the pilot container images and layo
           },
         ],
       }),
-      /Incompatible saved Docker computers/,
+      /Incompatible saved Kiri computers/,
     );
     const bindingPath = join(directory, "data", "computer.json");
     await writeFile(
@@ -137,7 +137,7 @@ test("Docker profile validation accepts only the pilot container images and layo
     );
     await assert.rejects(
       validatePilotDockerInstallation(directory, { release }),
-      /Incompatible Docker computer binding/,
+      /Incompatible Kiri computer binding/,
     );
     await rm(bindingPath);
     await validatePilotDockerInstallation(directory, {
@@ -166,7 +166,7 @@ test("Docker profile validation accepts only the pilot container images and layo
         computers: [],
         manifest: { version: 1, computers: [], workComputer: {} },
       }),
-      /Incompatible Docker backup manifest/,
+      /Incompatible Kiri backup manifest/,
     );
     await writeFile(
       join(directory, "compose.json"),
@@ -180,7 +180,7 @@ test("Docker profile validation accepts only the pilot container images and layo
     );
     await assert.rejects(
       validatePilotDockerInstallation(directory, { release }),
-      /Incompatible Docker images/,
+      /Incompatible Kiri images/,
     );
   } finally {
     await rm(root, { recursive: true, force: true });

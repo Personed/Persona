@@ -17,8 +17,48 @@ case "${1:-node}" in
     exit 2
     ;;
 esac
-docker info --format '{{.OSType}}' | grep -qx linux
-docker compose -f "$compose" build
-docker compose -f "$compose" run --rm --no-deps -v "$PWD:/source:ro" controller $install
-docker compose -f "$compose" up -d
-printf '%s\n' 'Persona: http://localhost:4310' "首次管理员码：docker compose -f $compose cp app:/data/owner-code - | tar -xO"
+
+if ! command -v kiri >/dev/null 2>&1; then
+  command -v curl >/dev/null 2>&1 || {
+    echo 'Persona needs curl to install Kiri automatically.' >&2
+    exit 1
+  }
+  command -v bash >/dev/null 2>&1 || {
+    echo 'Persona needs bash to install Kiri automatically.' >&2
+    exit 1
+  }
+  echo 'Installing Kiri with the official Linux installer…'
+  kiri_installer=$(mktemp)
+  trap 'rm -f "$kiri_installer"' EXIT
+  curl -fsSL https://runkiri.com/install.sh -o "$kiri_installer"
+  bash "$kiri_installer"
+  rm -f "$kiri_installer"
+  trap - EXIT
+fi
+
+run_kiri() {
+  if [ -w /run/kiri/docker.sock ]; then
+    kiri "$@"
+  else
+    sudo kiri "$@"
+  fi
+}
+
+[ "$(run_kiri info --format '{{.OSType}}')" = linux ]
+run_kiri compose -f "$compose" build
+run_kiri compose -f "$compose" run --rm --no-deps -v "$PWD:/source:ro" controller $install
+run_kiri compose -f "$compose" up -d
+owner_code_directory=$(mktemp -d)
+trap 'rm -rf "$owner_code_directory"' EXIT
+run_kiri compose -f "$compose" cp app:/data/owner-code "$owner_code_directory"
+owner_code_file=$owner_code_directory/owner-code
+[ -s "$owner_code_file" ] || {
+  echo 'Persona started, but its first-owner code could not be read.' >&2
+  exit 1
+}
+owner_code=$(cat "$owner_code_file")
+[ -n "$owner_code" ] || {
+  echo 'Persona started, but its first-owner code is empty.' >&2
+  exit 1
+}
+printf '%s\n' 'Persona: http://localhost:4310' "Código inicial do administrador: $owner_code"

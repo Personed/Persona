@@ -80,7 +80,7 @@ test("invalid targets and foreign markers preserve the published selection", asy
   );
   await assert.rejects(
     selectPilotDockerProfile(foreign.directory, base),
-    /isolated Docker/,
+    /isolated Kiri/,
   );
   await writeFile(
     join(foreign.directory, "pilot-profile"),
@@ -88,7 +88,7 @@ test("invalid targets and foreign markers preserve the published selection", asy
   );
   await assert.rejects(
     selectPilotDockerProfile(foreign.directory, base),
-    /isolated Docker/,
+    /isolated Kiri/,
   );
   const outside = await fixture(t);
   await assert.rejects(

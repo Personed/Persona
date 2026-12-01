@@ -154,7 +154,7 @@ test("unconfirmed cleanup after startup failure blocks reuse until stop is verif
   const calls = run.mock.calls.length;
   await expect(
     stack.start(() => {}, new AbortController().signal),
-  ).rejects.toThrow("estado do ambiente Docker é incerto");
+  ).rejects.toThrow("estado do ambiente Kiri é incerto");
   expect(run).toHaveBeenCalledTimes(calls);
 
   await stack.stop();
@@ -179,7 +179,7 @@ test("stop verifies scoped Compose state and retains uncertainty while container
   const calls = run.mock.calls.length;
   await expect(
     stack.start(() => {}, new AbortController().signal),
-  ).rejects.toThrow("estado do ambiente Docker é incerto");
+  ).rejects.toThrow("estado do ambiente Kiri é incerto");
   expect(run).toHaveBeenCalledTimes(calls);
 
   running = false;

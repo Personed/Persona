@@ -30,7 +30,7 @@
             "allow-setup-state",
             "allow-setup-submit",
             "allow-setup-cancel",
-            "allow-setup-docker"
+            "allow-setup-kiri"
           ]
         },
         {

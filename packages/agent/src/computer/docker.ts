@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { sshArguments } from "@earendil-works/pi-env";
 import type { DockerConfig } from "../runtime/config.ts";
-import { ensureDockerPath } from "./docker-path.ts";
+import { ensureDockerPath, ensureKiriPath } from "./docker-path.ts";
 import { proxyUrl, WebNetwork } from "./web-network.ts";
 
 ensureDockerPath();
@@ -20,12 +20,31 @@ export function quoteArgument(value: string) {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function hostCommand(config: DockerConfig, args: readonly string[]) {
-  return config.ssh
-    ? ["ssh", ...sshArguments(config.ssh), args.map(quoteArgument).join(" ")]
-    : [...args];
+function engineArguments(config: DockerConfig, args: readonly string[]) {
+  if (args[0] !== "docker") return [...args];
+  const client =
+    config.ssh || process.env.PERSONA_CONTAINER_ENGINE_CLIENT !== "docker"
+      ? "kiri"
+      : "docker";
+  return [client, ...args.slice(1)];
 }
 
+function usesKiri(config: DockerConfig) {
+  return Boolean(
+    config.ssh ||
+      process.env.PERSONA_CONTAINER_ENGINE === "kiri" ||
+      process.env.PERSONA_CONTAINER_ENGINE_CLIENT !== "docker",
+  );
+}
+
+export function hostCommand(config: DockerConfig, args: readonly string[]) {
+  const command = engineArguments(config, args);
+  return config.ssh
+    ? ["ssh", ...sshArguments(config.ssh), command.map(quoteArgument).join(" ")]
+    : command;
+}
+
+// The persisted computer shape remains Docker API-compatible for older setups.
 export function sandboxSpec(config: DockerConfig) {
   const { ssh: _ssh, ...spec } = config;
   return createHash("sha256").update(JSON.stringify(spec)).digest("hex");
@@ -122,7 +141,7 @@ export class DockerComputer {
       kind: config.kind,
       id: config.id,
       volume: config.volume,
-      host: config.ssh?.host ?? "docker-local",
+      host: config.ssh?.host ?? "kiri-local",
       user: config.ssh?.user,
       port: config.ssh?.port,
     };
@@ -139,8 +158,10 @@ export class DockerComputer {
   }
 
   async command(args: readonly string[]) {
-    ensureDockerPath();
-    const [program, ...argv] = hostCommand(this.config, args);
+    const command = hostCommand(this.config, args);
+    if (command[0] === "kiri") ensureKiriPath();
+    else ensureDockerPath();
+    const [program, ...argv] = command;
     if (!program) throw new Error("Comando de controle do computador ausente.");
     try {
       const result = await execute(program, argv, {
@@ -151,7 +172,7 @@ export class DockerComputer {
       return result.stdout.trim();
     } catch {
       throw new Error(
-        "Requisição de controle do computador não concluída. Verifique o Docker, chaves de host SSH e permissões.",
+        "Requisição de controle do computador não concluída. Verifique o Kiri, as chaves de host SSH e as permissões.",
       );
     }
   }
@@ -206,6 +227,10 @@ export class DockerComputer {
   async checkNetwork() {
     if (this.web) return this.web.check();
     if (this.config.network !== "restricted") return;
+    if (usesKiri(this.config))
+      throw new Error(
+        "Kiri não suporta o nome de bridge exigido pela política restricted; escolha web ou none.",
+      );
     await this.command(["sudo", "-n", firewallCommand, "--check"]);
   }
 

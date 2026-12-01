@@ -792,7 +792,7 @@ test.afterEach(async () => {
   await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 
-test("remote Docker setup submits the selected browser network policy", async ({
+test("remote Kiri setup submits the selected browser network policy", async ({
   page,
 }, testInfo) => {
   await page.goto(url);
@@ -803,14 +803,14 @@ test("remote Docker setup submits the selected browser network policy", async ({
     .getByRole("button", { name: "打开", exact: true })
     .click();
   await settings
-    .getByRole("button", { name: "添加 Docker 电脑", exact: true })
+    .getByRole("button", { name: "添加 Kiri 电脑", exact: true })
     .click();
   const dialog = page.getByRole("dialog", {
-    name: "添加 Docker 电脑",
+    name: "添加 Kiri 电脑",
     exact: true,
   });
-  await dialog.getByRole("combobox", { name: "Docker 位置" }).click();
-  await page.getByRole("option", { name: "远程 Docker", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Kiri 位置" }).click();
+  await page.getByRole("option", { name: "远程 Kiri", exact: true }).click();
   await dialog
     .getByLabel("SSH 主机", { exact: true })
     .fill("work.example.test");
@@ -819,7 +819,7 @@ test("remote Docker setup submits the selected browser network policy", async ({
     .fill("/home/user/.ssh/known_hosts");
   await expect(
     dialog.getByRole("combobox", { name: "网络策略" }),
-  ).toContainText("关闭外部网络");
+  ).toContainText("允许 HTTP(S) 网站");
   await dialog.getByRole("combobox", { name: "网络策略" }).click();
   await page
     .getByRole("option", { name: "允许 HTTP(S) 网站", exact: true })
@@ -1932,10 +1932,10 @@ test("settings stay readable in both themes and compact layouts", async ({
     .getByRole("button", { name: "打开", exact: true })
     .click();
   await settings
-    .getByRole("button", { name: "添加 Docker 电脑", exact: true })
+    .getByRole("button", { name: "添加 Kiri 电脑", exact: true })
     .click();
   const add = page.getByRole("dialog", {
-    name: "添加 Docker 电脑",
+    name: "添加 Kiri 电脑",
     exact: true,
   });
   let additions = 0;
@@ -1950,7 +1950,7 @@ test("settings stay readable in both themes and compact layouts", async ({
     .getByRole("button", { name: "打开", exact: true })
     .click();
   await settings
-    .getByRole("button", { name: "添加 Docker 电脑", exact: true })
+    .getByRole("button", { name: "添加 Kiri 电脑", exact: true })
     .click();
   await expect(add.getByLabel("电脑名称", { exact: true })).toHaveValue(
     "尚未添加",

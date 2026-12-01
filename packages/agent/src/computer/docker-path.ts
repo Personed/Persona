@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 export function ensureDockerPath() {
@@ -24,5 +25,21 @@ export function ensureDockerPath() {
     if (!current.includes(dir)) {
       process.env.PATH = `${dir};${process.env.PATH ?? ""}`;
     }
+  }
+}
+
+export function ensureKiriPath() {
+  const candidates = [
+    process.env.LOCALAPPDATA
+      ? join(process.env.LOCALAPPDATA, "Kiri", "bin")
+      : "",
+    join(homedir(), ".kiri", "bin"),
+  ].filter((dir): dir is string => Boolean(dir) && existsSync(dir));
+
+  const separator = process.platform === "win32" ? ";" : ":";
+  for (const dir of candidates) {
+    const current = (process.env.PATH ?? "").split(separator);
+    if (!current.includes(dir))
+      process.env.PATH = `${dir}${separator}${process.env.PATH ?? ""}`;
   }
 }

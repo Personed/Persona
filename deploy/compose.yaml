@@ -32,9 +32,13 @@ services:
     init: true
     user: "0:0"
     command: [node, apps/controller/src/main.ts, /control/controller.json]
+    environment:
+      PERSONA_CONTAINER_ENGINE_CLIENT: docker
+      PERSONA_CONTAINER_ENGINE: kiri
+      DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
       - control-data:/control
-      - /var/run/docker.sock:/var/run/docker.sock
+      - /run/kiri/docker.sock:/var/run/docker.sock
     networks: [control]
     read_only: true
     tmpfs: [/tmp]

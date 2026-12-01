@@ -39,7 +39,11 @@ export function Onboarding({
     ]);
     const next: Setup = {
       botId: bot.id,
-      computer: Boolean(binding.computer?.authorized),
+      computer: Boolean(
+        binding.computer?.authorized &&
+          binding.computer.scope?.kind === "dedicated" &&
+          binding.computer.state === "running",
+      ),
       binding,
       canIsolate: location.canIsolate,
       deployment: location.deployment,
@@ -98,6 +102,7 @@ export function Onboarding({
                   canIsolate={setup.canIsolate}
                   deployment={setup.deployment}
                   initialComputer={setup.binding.computer}
+                  autoPrepare
                   onReady={advance}
                 />
               </div>

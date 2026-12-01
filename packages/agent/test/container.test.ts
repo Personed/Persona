@@ -28,8 +28,13 @@ import { png } from "./fixtures/png.ts";
 const context = BACKGROUND_CONTEXT;
 const enabled = process.env.PERSONA_CONTAINER_TESTS === "1";
 const idle = async () => {};
+process.env.PERSONA_CONTAINER_ENGINE ??=
+  process.env.PERSONA_CONTAINER_ENGINE_CLIENT === "docker" ? "docker" : "kiri";
 
-async function setup(network: "none" | "restricted" | "web" = "none") {
+async function setup(
+  network: "none" | "restricted" | "web" = "none",
+  startImmediately = true,
+) {
   const directory = await mkdtemp(join(tmpdir(), "persona-container-"));
   const input = process.env.PERSONA_TEST_CONFIG
     ? JSON.parse(await readFile(process.env.PERSONA_TEST_CONFIG, "utf8"))
@@ -54,37 +59,51 @@ async function setup(network: "none" | "restricted" | "web" = "none") {
   );
   const computer = new Computer(config);
   const driver = new DockerComputer(config.computer as DockerConfig);
+  let started = false;
   await computer.bind();
-  await computer.manage("start", context, idle);
+  const start = async () => {
+    const status = await computer.manage("start", context, idle);
+    started = true;
+    return status;
+  };
+  if (startImmediately) await start();
   return {
     directory,
     computer,
     driver,
+    start,
     async close() {
       try {
         await computer.close(context);
-        await driver.command([
-          "docker",
-          "container",
-          "rm",
-          "--force",
-          sandboxNames(driver.config).container,
-        ]);
-        await driver.command(["docker", "volume", "rm", driver.config.volume]);
-        if (network === "web")
+        if (started) {
           await driver.command([
             "docker",
+            "container",
             "rm",
-            "-f",
-            `${sandboxNames(driver.config).network}-egress`,
+            "--force",
+            sandboxNames(driver.config).container,
           ]);
-        if (network !== "none")
           await driver.command([
             "docker",
-            "network",
+            "volume",
             "rm",
-            sandboxNames(driver.config).network,
+            driver.config.volume,
           ]);
+          if (network === "web")
+            await driver.command([
+              "docker",
+              "rm",
+              "-f",
+              `${sandboxNames(driver.config).network}-egress`,
+            ]);
+          if (network !== "none")
+            await driver.command([
+              "docker",
+              "network",
+              "rm",
+              sandboxNames(driver.config).network,
+            ]);
+        }
       } finally {
         await rm(directory, { recursive: true, force: true });
       }
@@ -349,27 +368,14 @@ test.runIf(enabled)(
 );
 
 test.runIf(enabled)(
-  "restricted egress permits public internet and refuses metadata and Docker host access",
+  "Kiri refuses restricted egress before creating a work container",
   async () => {
-    const fixture = await setup("restricted");
+    const fixture = await setup("restricted", false);
     try {
-      const env = await fixture.computer.workspace(1, context);
-      expect(
-        getOrThrow(
-          await env.exec(
-            ["curl", "--fail", "--max-time", "15", "https://example.com"],
-            undefined,
-            context,
-          ),
-        ).exitCode,
-      ).toBe(0);
-      const script =
-        "import socket; s=socket.socket(); s.settimeout(1); assert s.connect_ex(('169.254.169.254',80))!=0; gateway=socket.inet_ntoa(bytes.fromhex(open('/proc/net/route').readlines()[1].split()[2])[::-1]); assert s.connect_ex((gateway,22))!=0";
-      expect(
-        getOrThrow(
-          await env.exec(["python3", "-c", script], undefined, context),
-        ).exitCode,
-      ).toBe(0);
+      await expect(fixture.start()).rejects.toThrow(
+        "Kiri não suporta o nome de bridge exigido pela política restricted",
+      );
+      expect(await fixture.driver.inspect()).toBe("missing");
     } finally {
       await fixture.close();
     }
@@ -389,7 +395,7 @@ describe.skipIf(!enabled)(
     });
     registerEnvConformance(
       { describe, expect, it },
-      "Docker transport",
+      "Kiri transport",
       async (use) => {
         const connection = new Connection({ command: fixture.driver.daemon() });
         const env = new RemoteExecutionEnv({

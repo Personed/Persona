@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import {
   allocatePort,
+  type ContainerEngine,
   type InstallProgress,
   prepareWorkImages,
   type Release,
@@ -30,6 +31,7 @@ export class LocalStack {
   readonly release: Release;
   private readonly execute: typeof runCommand;
   private readonly ready: typeof waitForService;
+  private readonly engine: ContainerEngine;
   private starting?: Promise<{ origin: string; url: string }>;
   private pending: Promise<unknown> = Promise.resolve();
   private active = false;
@@ -41,11 +43,13 @@ export class LocalStack {
     release: Release,
     execute = runCommand,
     ready = waitForService,
+    engine: ContainerEngine = "kiri",
   ) {
     this.directory = directory;
     this.release = release;
     this.execute = execute;
     this.ready = ready;
+    this.engine = engine;
   }
 
   get running() {
@@ -70,15 +74,21 @@ export class LocalStack {
     await this.pending.catch(() => {});
     if (this.uncertain)
       throw new Error(
-        "O estado do ambiente Docker é incerto. Confirme o encerramento antes de tentar novamente.",
+        "O estado do ambiente Kiri é incerto. Confirme o encerramento antes de tentar novamente.",
       );
     const image = this.release.serviceImage;
     if (!image)
       throw new Error(
-        "Arquivos de instalação não contêm o pacote Docker. Reinstale o Persona.",
+        "Arquivos de instalação não contêm a imagem do serviço. Reinstale o Persona.",
       );
-    await prepareWorkImages(this.release, progress, signal, this.execute);
-    await this.execute("docker", ["compose", "version"], {
+    await prepareWorkImages(
+      this.release,
+      progress,
+      signal,
+      this.execute,
+      this.engine,
+    );
+    await this.execute(this.engine, ["compose", "version"], {
       signal,
       timeout: 30_000,
     });
@@ -90,14 +100,14 @@ export class LocalStack {
     });
     const build = this.release.serviceBuild;
     try {
-      await this.execute("docker", ["image", "inspect", image], {
+      await this.execute(this.engine, ["image", "inspect", image], {
         signal,
         timeout: 30_000,
       });
     } catch {
       signal.throwIfAborted();
       await this.execute(
-        "docker",
+        this.engine,
         build
           ? [
               "build",
@@ -132,7 +142,7 @@ export class LocalStack {
       } catch (cleanupError) {
         throw new AggregateError(
           [error, cleanupError],
-          "A inicialização falhou e não foi possível confirmar o encerramento do ambiente Docker.",
+          "A inicialização falhou e não foi possível confirmar o encerramento do ambiente Kiri.",
         );
       }
       throw error;
@@ -305,10 +315,15 @@ export class LocalStack {
             control,
             {
               type: "bind",
-              source: "/var/run/docker.sock",
+              source: "/run/kiri/docker.sock",
               target: "/var/run/docker.sock",
             },
           ],
+          environment: {
+            PERSONA_CONTAINER_ENGINE_CLIENT: "docker",
+            PERSONA_CONTAINER_ENGINE: "kiri",
+            DOCKER_HOST: "unix:///var/run/docker.sock",
+          },
           networks: ["control"],
           healthcheck: {
             test: [
@@ -333,7 +348,7 @@ export class LocalStack {
     timeout = operationTimeout,
   ) {
     return this.execute(
-      "docker",
+      this.engine,
       ["compose", "--file", join(this.directory, "compose.json"), ...args],
       { signal, timeout },
     );

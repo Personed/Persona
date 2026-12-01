@@ -1,6 +1,5 @@
 (() => {
   const bridge = window.personaPreparation;
-  const startButton = document.getElementById("start");
   const cancelButton = document.getElementById("cancel");
   const statusText = document.getElementById("status");
   const errorText = document.getElementById("error");
@@ -24,14 +23,16 @@
     cancelling: "Cancelamento solicitado. Aguardando a operação terminar…",
     success: "Preparação concluída.",
     error:
-      "Não foi possível preparar as imagens. Verifique se o Docker está disponível e tente novamente.",
+      "Não foi possível preparar as imagens. Verifique se o Kiri está disponível e tente novamente.",
     cancelled:
-      "Preparação cancelada. Alterações já realizadas no Docker podem permanecer.",
+      "Preparação cancelada. Alterações já realizadas no Kiri podem permanecer.",
   };
   const phases = {
-    checking: "Verificando se o Docker está disponível…",
+    runtime: "Instalando e iniciando o Kiri…",
+    checking: "Verificando se o Kiri está disponível…",
     downloading: "Baixando imagens necessárias…",
     building: "Construindo imagens necessárias…",
+    image: "Baixando ou construindo imagens para o contêiner…",
     preparing: labels.running,
   };
 
@@ -44,7 +45,6 @@
     errorText.hidden = status !== "error";
     errorText.textContent = status === "error" ? labels.error : "";
     track.hidden = status !== "running";
-    startButton.disabled = busy || status !== "idle";
     cancelButton.hidden = status !== "running" && status !== "cancelling";
     cancelButton.disabled = status === "cancelling";
   }
@@ -111,7 +111,7 @@
     }
   }
 
-  startButton.addEventListener("click", async () => {
+  async function startPreparation() {
     if (busy || !bridge || typeof bridge.start !== "function") return;
     busy = true;
     terminal = false;
@@ -123,7 +123,7 @@
     } catch {
       setFailure();
     }
-  });
+  }
 
   cancelButton.addEventListener("click", async () => {
     if (!busy || !bridge || typeof bridge.cancel !== "function") return;
@@ -139,6 +139,8 @@
   });
 
   syncState().then((status) => {
-    if (status === "running" || status === "cancelling") pollUntilTerminal();
+    if (status === "idle") void startPreparation();
+    else if (status === "running" || status === "cancelling")
+      pollUntilTerminal();
   });
 })();
