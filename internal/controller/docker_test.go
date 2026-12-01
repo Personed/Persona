@@ -446,6 +446,7 @@ func TestWebNetworkStartWaitsForHealthyProxy(t *testing.T) {
 func TestCommandsOverSSH(t *testing.T) {
 	config := testConfig(NetworkNone)
 	d, _ := newTestDocker(t, config)
+	t.Setenv("PERSONA_CONTAINER_ENGINE_CLIENT", "")
 	daemon, err := d.Daemon()
 	if err != nil || daemon[0] != program("kiri") || strings.Join(daemon[1:], " ") != "container exec -i --user 1000:1000 --workdir /home/persona persona-work "+SandboxDaemon {
 		t.Fatalf("Daemon() = %q, %v", daemon, err)

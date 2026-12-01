@@ -68,7 +68,8 @@ test("first-use local direct startup submits native mode through a mocked Tauri 
   await mountSetupWithMockBridge(page, [{ ok: true }]);
 
   await expect(page.locator('[name="mode"][value="local"]')).toBeChecked();
-  await expect(page.locator('[name="runtime"][value="native"]')).toBeChecked();
+  await expect(page.locator('[name="runtime"][value="kiri"]')).toBeChecked();
+  await page.locator('[name="runtime"][value="native"]').check();
   await page.locator("#continue").click();
 
   await expect

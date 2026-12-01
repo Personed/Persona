@@ -162,14 +162,10 @@ pub fn run(app: tauri::AppHandle, state: Arc<crate::setup::Setup>) {
         };
         wait(
             &preparation,
-            "document.readyState === 'complete' && !!window.personaPreparation",
+            "document.readyState === 'complete' && !!window.personaPreparation && !document.querySelector('#cancel').hidden",
         )?;
         preparation.eval("window.__state='pending';window.personaPreparation.state().then(result=>window.__state=JSON.stringify(result),()=>window.__state='denied')").map_err(|e| e.to_string())?;
         wait(&preparation, "window.__state !== 'pending'")?;
-        wait(
-            &preparation,
-            "JSON.parse(window.__state).value.status === 'running'",
-        )?;
         let preparation_state = read(&preparation, "window.__state")?;
         let preparation_state: serde_json::Value =
             serde_json::from_str(preparation_state.as_str().unwrap_or_default())

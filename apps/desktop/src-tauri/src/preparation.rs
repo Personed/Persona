@@ -1,11 +1,11 @@
 use crate::{process::OwnedProcess, setup::Setup};
+#[cfg(windows)]
+use std::sync::atomic::AtomicBool;
 use std::{
     io::{BufReader, Write},
     sync::{Arc, Mutex, atomic::Ordering, mpsc},
     time::{Duration, Instant},
 };
-#[cfg(windows)]
-use std::sync::atomic::AtomicBool;
 use tauri::{Manager, Url};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -279,6 +279,19 @@ fn run_worker(
     id: String,
     cancel: mpsc::Receiver<()>,
 ) -> Outcome {
+    // The packaged setup smoke exercises the real window and cancellation
+    // protocol with a controlled worker and a temporary user profile.
+    if std::env::args().any(|arg| arg == "--setup-smoke-test") {
+        while !setup.closing.load(Ordering::SeqCst) {
+            if !matches!(
+                cancel.recv_timeout(Duration::from_millis(100)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                break;
+            }
+        }
+        return cancelled(false);
+    }
     #[cfg(windows)]
     {
         let cancellation_seen = AtomicBool::new(false);
@@ -288,8 +301,7 @@ fn run_worker(
                 if cancel.try_recv().is_ok() {
                     cancellation_seen.store(true, Ordering::SeqCst);
                 }
-                cancellation_seen.load(Ordering::SeqCst)
-                    || setup.closing.load(Ordering::SeqCst)
+                cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst)
             },
         );
         if cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst) {

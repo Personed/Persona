@@ -111,6 +111,6 @@ test("SSH transport uses strict host keys and preserves each remote argument", a
   expect(command[0]).toBe("ssh");
   expect(command).toContain("StrictHostKeyChecking=yes");
   expect(command.at(-1)).toBe(
-    ["docker", "exec", value].map(quoteArgument).join(" "),
+    ["kiri", "exec", value].map(quoteArgument).join(" "),
   );
 });

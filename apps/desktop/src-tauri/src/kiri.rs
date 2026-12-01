@@ -1,7 +1,6 @@
 use sha2::{Digest, Sha256};
 use std::{
-    env,
-    fs,
+    env, fs,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -39,10 +38,7 @@ fn install_paths() -> Result<(PathBuf, PathBuf), String> {
         .map(PathBuf::from)
         .ok_or("O Windows não informou a pasta local do usuário.")?
         .join("Kiri");
-    Ok((
-        root.join("bin").join("kiri.exe"),
-        root.join("kiri-win.exe"),
-    ))
+    Ok((root.join("bin").join("kiri.exe"), root.join("kiri-win.exe")))
 }
 
 fn system_executable(name: &str) -> Result<PathBuf, String> {
@@ -52,7 +48,9 @@ fn system_executable(name: &str) -> Result<PathBuf, String> {
         .join("System32")
         .join(name);
     if !path.is_file() {
-        return Err(format!("O executável do Windows não foi encontrado: {name}."));
+        return Err(format!(
+            "O executável do Windows não foi encontrado: {name}."
+        ));
     }
     Ok(path)
 }
@@ -190,8 +188,7 @@ fn install(
         }
         if !cli.is_file() {
             return Err(
-                "A instalação do Kiri terminou, mas o comando kiri.exe não foi encontrado."
-                    .into(),
+                "A instalação do Kiri terminou, mas o comando kiri.exe não foi encontrado.".into(),
             );
         }
         Ok(())
@@ -239,7 +236,10 @@ pub fn ensure_ready(
             return Err("Preparação do Kiri cancelada.".into());
         }
         if is_ready(&cli) {
-            progress("runtime", "Kiri está pronto. Preparando o ambiente do agente…");
+            progress(
+                "runtime",
+                "Kiri está pronto. Preparando o ambiente do agente…",
+            );
             return Ok(());
         }
         thread::sleep(Duration::from_secs(2));

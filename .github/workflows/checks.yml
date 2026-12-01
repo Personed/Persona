@@ -261,7 +261,7 @@ jobs:
         run: cargo +1.95.0 test --locked
   sandbox:
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -276,6 +276,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install Kiri
         run: |
+          sudo apt-get update
           curl -fsSL https://runkiri.com/install.sh | bash
           sudo chgrp "$(id -gn)" /run/kiri/docker.sock
           sudo chmod 660 /run/kiri/docker.sock
