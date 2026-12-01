@@ -114,8 +114,9 @@ async function setup(
 test.runIf(enabled)(
   "HTTP(S) egress blocks private destinations and direct connections",
   async () => {
-    const fixture = await setup("web");
+    const fixture = await setup("web", false);
     try {
+      await fixture.start();
       const env = await fixture.computer.workspace(1, context);
       const diagnostics = [];
       for (const url of ["https://example.com/", "https://api.github.com/"]) {
@@ -178,6 +179,21 @@ test.runIf(enabled)(
         ),
       );
       expect(direct.exitCode).not.toBe(0);
+    } catch (error) {
+      const proxy = `${sandboxNames(fixture.driver.config).network}-egress`;
+      const results = await Promise.allSettled([
+        fixture.driver.command([
+          "docker",
+          "inspect",
+          "--format",
+          "{{json .State}}",
+          proxy,
+        ]),
+        fixture.driver.command(["docker", "logs", "--tail", "40", proxy]),
+      ]);
+      for (const result of results)
+        if (result.status === "fulfilled") console.error(result.value);
+      throw error;
     } finally {
       await fixture.close();
     }

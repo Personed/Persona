@@ -30,6 +30,11 @@ jobs:
       - run: pnpm exec vitest run apps/web/test/viewer-input.test.ts packages/agent/test/desktop-view.test.ts packages/agent/test/computer-input.test.ts packages/agent/test/browser-runtime.test.ts packages/agent/test/browser-command.test.ts packages/agent/test/takeover.test.ts packages/agent/test/computer-control.test.ts --reporter=default --reporter=junit --outputFile.junit=test-results/input.xml
       - if: runner.os == 'Linux'
         run: xvfb-run -a pnpm exec playwright test --config apps/desktop/playwright.config.ts computer-input.spec.ts
+      - name: Prepare verified Cua Driver for Windows
+        if: runner.os == 'Windows'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --input-type=module -e "import { homedir } from 'node:os'; import { desktopBinary } from './packages/agent/src/harness/desktop-driver.mjs'; await desktopBinary(homedir());"
       - if: runner.os != 'Linux'
         run: pnpm exec playwright test --config apps/desktop/playwright.config.ts computer-input.spec.ts
       - uses: actions/upload-artifact@v6
