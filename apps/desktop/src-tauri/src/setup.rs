@@ -421,7 +421,7 @@ pub fn open(app: &tauri::AppHandle) -> tauri::Result<()> {
             })
             .on_page_load(move |window, payload| {
                 if auto_start && payload.event() == tauri::webview::PageLoadEvent::Finished {
-                    let _ = window.eval("document.querySelector('#setup').requestSubmit()");
+                    let _ = window.eval("document.querySelector('[name=runtime][value=native]').checked=true; document.querySelector('#setup').requestSubmit()");
                 }
             })
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)

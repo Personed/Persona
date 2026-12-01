@@ -18,24 +18,6 @@ case "${1:-node}" in
     ;;
 esac
 
-if ! command -v kiri >/dev/null 2>&1; then
-  command -v curl >/dev/null 2>&1 || {
-    echo 'Persona needs curl to install Kiri automatically.' >&2
-    exit 1
-  }
-  command -v bash >/dev/null 2>&1 || {
-    echo 'Persona needs bash to install Kiri automatically.' >&2
-    exit 1
-  }
-  echo 'Installing Kiri with the official Linux installer…'
-  kiri_installer=$(mktemp)
-  trap 'rm -f "$kiri_installer"' EXIT
-  curl -fsSL https://runkiri.com/install.sh -o "$kiri_installer"
-  bash "$kiri_installer"
-  rm -f "$kiri_installer"
-  trap - EXIT
-fi
-
 as_admin() {
   if [ "$(id -u)" -eq 0 ]; then
     "$@"
@@ -44,43 +26,96 @@ as_admin() {
   fi
 }
 
-# Kiri ships the systemd unit without starting it during package installation.
-if [ ! -S /run/kiri/docker.sock ]; then
-  as_admin systemctl enable --now kiri.service
-  attempts=0
-  until [ -S /run/kiri/docker.sock ]; do
-    if [ "$attempts" -ge 30 ]; then
-      echo 'Kiri did not create its socket. Check journalctl -u kiri.service.' >&2
+engine=${PERSONA_DEPLOY_ENGINE:-}
+docker_host=unix:///var/run/docker.sock
+
+run_docker() {
+  if [ -w /var/run/docker.sock ]; then
+    env -u DOCKER_CONTEXT docker --host "$docker_host" "$@"
+  else
+    as_admin env -u DOCKER_CONTEXT \
+      "PERSONA_ENGINE_SOCKET=${PERSONA_ENGINE_SOCKET:-/var/run/docker.sock}" \
+      "PERSONA_CONTAINER_ENGINE=docker" docker --host "$docker_host" "$@"
+  fi
+}
+
+if [ -z "$engine" ]; then
+  engine=kiri
+  # The original Compose files used the deploy project and these named volumes.
+  # Only check Docker's local socket, never whatever the user's context selects.
+  if [ -S /var/run/docker.sock ] && [ ! /var/run/docker.sock -ef /run/kiri/docker.sock ] &&
+     command -v docker >/dev/null 2>&1 &&
+     { run_docker volume inspect deploy_app-data >/dev/null 2>&1 ||
+       run_docker volume inspect deploy_control-data >/dev/null 2>&1; }; then
+    engine=docker
+    echo 'Keeping the existing Persona deployment on Docker.'
+  fi
+fi
+case "$engine" in
+  docker)
+    if [ /var/run/docker.sock -ef /run/kiri/docker.sock ]; then
+      echo 'Docker is unavailable at its original socket.' >&2
       exit 1
     fi
-    attempts=$((attempts + 1))
-    sleep 1
-  done
-fi
+    PERSONA_ENGINE_SOCKET=/var/run/docker.sock
+    ;;
+  kiri)
+    if ! command -v kiri >/dev/null 2>&1; then
+      sh deploy/install-kiri.sh
+    fi
+    # Kiri ships the systemd unit without starting it during package installation.
+    if [ ! -S /run/kiri/docker.sock ]; then
+      as_admin systemctl enable --now kiri.service
+      attempts=0
+      until [ -S /run/kiri/docker.sock ]; do
+        if [ "$attempts" -ge 30 ]; then
+          echo 'Kiri did not create its socket. Check journalctl -u kiri.service.' >&2
+          exit 1
+        fi
+        attempts=$((attempts + 1))
+        sleep 1
+      done
+    fi
+    PERSONA_ENGINE_SOCKET=/run/kiri/docker.sock
+    ;;
+  *) echo 'PERSONA_DEPLOY_ENGINE must be docker or kiri.' >&2; exit 2 ;;
+esac
+PERSONA_CONTAINER_ENGINE=$engine
+export PERSONA_ENGINE_SOCKET PERSONA_CONTAINER_ENGINE
 
-run_kiri() {
-  if [ -w /run/kiri/docker.sock ]; then
+run_engine() {
+  if [ "$engine" = docker ]; then
+    run_docker "$@"
+  elif [ -w /run/kiri/docker.sock ]; then
     kiri "$@"
   else
     as_admin kiri "$@"
   fi
 }
 
-[ "$(run_kiri info --format '{{.OSType}}')" = linux ]
-run_kiri compose -f "$compose" build
-run_kiri compose -f "$compose" run --rm --no-deps -v "$PWD:/source:ro" controller $install
-run_kiri compose -f "$compose" up -d
+[ "$(run_engine info --format '{{.OSType}}')" = linux ]
+run_engine compose -f "$compose" build
+run_engine compose -f "$compose" run --rm --no-deps -v "$PWD:/source:ro" controller $install
+run_engine compose -f "$compose" up -d --wait --wait-timeout 120
+attempts=0
+until curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4310/health >/dev/null; do
+  if [ "$attempts" -ge 30 ]; then
+    echo 'Persona did not become ready on port 4310.' >&2
+    exit 1
+  fi
+  attempts=$((attempts + 1))
+  sleep 1
+done
 owner_code_directory=$(mktemp -d)
 trap 'rm -rf "$owner_code_directory"' EXIT
-run_kiri compose -f "$compose" cp app:/data/owner-code "$owner_code_directory"
-owner_code_file=$owner_code_directory/owner-code
-[ -s "$owner_code_file" ] || {
-  echo 'Persona started, but its first-owner code could not be read.' >&2
-  exit 1
-}
-owner_code=$(cat "$owner_code_file")
-[ -n "$owner_code" ] || {
-  echo 'Persona started, but its first-owner code is empty.' >&2
-  exit 1
-}
-printf '%s\n' 'Persona: http://localhost:4310' "Código inicial do administrador: $owner_code"
+printf '%s\n' 'Persona: http://localhost:4310'
+if run_engine compose -f "$compose" cp app:/data/owner-code "$owner_code_directory" 2>/dev/null &&
+   [ -s "$owner_code_directory/owner-code" ]; then
+  owner_code_file=$owner_code_directory/owner-code
+  if [ -r "$owner_code_file" ]; then
+    owner_code=$(cat "$owner_code_file")
+  else
+    owner_code=$(as_admin cat "$owner_code_file")
+  fi
+  printf 'Código inicial do administrador: %s\n' "$owner_code"
+fi

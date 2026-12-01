@@ -39,11 +39,11 @@ services:
       # DOCKER_CONFIG, which the tmpfs /tmp provides for installs.
       DOCKER_CONFIG: /tmp/docker-config
       PERSONA_CONTAINER_ENGINE_CLIENT: docker
-      PERSONA_CONTAINER_ENGINE: kiri
+      PERSONA_CONTAINER_ENGINE: ${PERSONA_CONTAINER_ENGINE:-kiri}
       DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
       - control-data:/control
-      - /run/kiri/docker.sock:/var/run/docker.sock
+      - ${PERSONA_ENGINE_SOCKET:-/run/kiri/docker.sock}:/var/run/docker.sock
     networks: [control]
     read_only: true
     tmpfs: [/tmp]

@@ -29,7 +29,10 @@ instalações e permissões do usuário do sistema operacional. O modo Kiri usa
 seu próprio perfil e volumes. O menu permite alternar ambientes e abrir a
 confirmação nativa para backup ou restauração.
 
-Perfis antigos não são apagados, sobrescritos nem importados automaticamente.
+O Persona mantém perfis Docker existentes no engine original, inclusive em
+backups e restaurações pelo mesmo perfil. Para migrar, pare os Bots, exporte e
+verifique os volumes no Docker e restaure os arquivos em um perfil Kiri
+separado. Os dois engines armazenam volumes com o mesmo nome separadamente.
 Para importar um backup cifrado para um perfil vazio:
 
 ```powershell

@@ -131,11 +131,44 @@ export async function buildRuntime(runtime) {
       recursive: true,
     },
   );
+  // Stage only tracked build inputs; the Windows runtime contains native
+  // dependencies and cannot be copied into a Linux service image.
+  const serviceContext = join(runtime, "service-image");
+  for (const name of [
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "persona.config.json",
+    "patches",
+    "deploy/Dockerfile",
+    "deploy/release.json",
+    "deploy/NOTICE",
+    "deploy/licenses",
+    ...["api", "cli", "controller", "desktop", "web"].map(
+      (app) => `apps/${app}/package.json`,
+    ),
+    ...["api", "cli", "controller", "web"].map((app) => `apps/${app}/src`),
+    "apps/web/index.html",
+    "apps/web/vite.config.ts",
+    "packages/ui/assets",
+    ...["agent", "hosting", "ui"].flatMap((pkg) => [
+      `packages/${pkg}/package.json`,
+      `packages/${pkg}/src`,
+    ]),
+  ]) {
+    const destination = join(serviceContext, name);
+    await mkdir(dirname(destination), { recursive: true });
+    await cp(join(root, name), destination, { recursive: true });
+  }
   await writeFile(
     join(runtime, "release.json"),
     JSON.stringify({
       version: release.version,
       serviceImage: release.serviceImage,
+      serviceBuild: {
+        context: "service-image",
+        dockerfile: "deploy/Dockerfile",
+      },
       workImage: release.workImage,
       proxyImage: release.proxyImage,
       proxyBuild: {

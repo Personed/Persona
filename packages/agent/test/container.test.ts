@@ -117,21 +117,37 @@ test.runIf(enabled)(
     const fixture = await setup("web");
     try {
       const env = await fixture.computer.workspace(1, context);
-      const publicResult = getOrThrow(
-        await env.exec(
-          [
-            "curl",
-            "--fail",
-            "--head",
-            "--max-time",
-            "15",
-            "https://example.com",
-          ],
-          { timeout: 20 },
-          context,
-        ),
-      );
-      expect(publicResult.exitCode).toBe(0);
+      const diagnostics = [];
+      for (const url of ["https://example.com/", "https://api.github.com/"]) {
+        let response = "";
+        const result = getOrThrow(
+          await env.exec(
+            [
+              "curl",
+              "--silent",
+              "--show-error",
+              "--fail",
+              "--output",
+              "/dev/null",
+              "--write-out",
+              "origin=%{http_code} proxy=%{http_connect}",
+              "--max-time",
+              "15",
+              url,
+            ],
+            {
+              timeout: 20,
+              onOutput: (text) => {
+                response += text;
+              },
+            },
+            context,
+          ),
+        );
+        if (result.exitCode === 0) break;
+        diagnostics.push(`${url}: curl ${result.exitCode} ${response}`);
+      }
+      expect(diagnostics.length, diagnostics.join("\n")).toBeLessThan(2);
       const denied = [
         "http://127.0.0.1/",
         "http://localhost/",

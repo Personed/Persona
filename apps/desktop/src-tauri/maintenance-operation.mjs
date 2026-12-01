@@ -9,6 +9,7 @@ import {
 import {
   assertNoDockerLinks,
   newPilotDockerProfilePaths,
+  pilotContainerEngine,
   pilotDockerProfileMarker,
   pilotDockerProfilePaths,
   selectPilotDockerProfile,
@@ -56,6 +57,11 @@ export async function runMaintenanceOperation(
     await assertNoProfileLinks(path);
     if (dirname(path) === path) break;
   }
+  if (docker) {
+    const engine = await pilotContainerEngine(paths.directory);
+    process.env.PERSONA_CONTAINER_ENGINE = engine;
+    process.env.PERSONA_CONTAINER_ENGINE_CLIENT = engine;
+  }
   if (action === "restore") {
     await mkdir(paths.lock, { mode: 0o700 });
     try {
@@ -83,6 +89,12 @@ export async function runMaintenanceOperation(
         destination.directory,
         docker ? { profileBase: paths.base } : undefined,
       );
+      if (docker)
+        await writeFile(
+          join(restored ?? destination.directory, "container-engine"),
+          process.env.PERSONA_CONTAINER_ENGINE,
+          { mode: 0o600 },
+        );
       await selectProfile(restored ?? destination.directory, paths.base);
       return restored ?? destination.directory;
     } finally {

@@ -180,7 +180,7 @@ fn run_supervisor(
     );
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(windows)]
-        if docker {
+        if docker && maintenance::uses_kiri_profile().map_err(std::io::Error::other)? {
             crate::kiri::ensure_ready(
                 |phase, message| setup::progress(&app, phase, message),
                 || state.stopping.load(Ordering::SeqCst),

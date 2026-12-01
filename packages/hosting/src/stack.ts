@@ -26,6 +26,23 @@ const sessionSchema = z.object({
 });
 const operationTimeout = 20 * 60_000;
 
+function composeContainers(
+  output: string,
+): { Service?: string; State?: string }[] {
+  const text = output.trim();
+  if (!text) return [];
+  if (text.startsWith("["))
+    return z
+      .array(
+        z.object({
+          Service: z.string(),
+          State: z.string(),
+        }),
+      )
+      .parse(JSON.parse(text));
+  return text.split(/\r?\n/).map((line) => JSON.parse(line));
+}
+
 export class LocalStack {
   readonly directory: string;
   readonly release: Release;
@@ -157,7 +174,7 @@ export class LocalStack {
         undefined,
         10_000,
       );
-      if (remaining.trim())
+      if (composeContainers(remaining).length)
         throw new Error("O Compose ainda informa contêineres em execução.");
       this.active = false;
       this.uncertain = false;
@@ -315,13 +332,16 @@ export class LocalStack {
             control,
             {
               type: "bind",
-              source: "/run/kiri/docker.sock",
+              source:
+                this.engine === "kiri" && process.platform !== "win32"
+                  ? "/run/kiri/docker.sock"
+                  : "/var/run/docker.sock",
               target: "/var/run/docker.sock",
             },
           ],
           environment: {
             PERSONA_CONTAINER_ENGINE_CLIENT: "docker",
-            PERSONA_CONTAINER_ENGINE: "kiri",
+            PERSONA_CONTAINER_ENGINE: this.engine,
             DOCKER_HOST: "unix:///var/run/docker.sock",
           },
           networks: ["control"],
@@ -360,10 +380,7 @@ export class LocalStack {
       undefined,
       10_000,
     );
-    const containers = output
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
+    const containers = composeContainers(output);
     return (
       containers.length === 2 &&
       ["app", "controller"].every((service) =>

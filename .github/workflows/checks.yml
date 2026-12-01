@@ -277,7 +277,8 @@ jobs:
       - name: Install Kiri
         run: |
           sudo apt-get update
-          curl -fsSL https://runkiri.com/install.sh | bash
+          sh deploy/install-kiri.sh
+          sudo systemctl stop docker.socket docker.service
           sudo kiri host-access "$(id -un)"
           # Existing runner processes retain their original groups.
           sudo chgrp "$(id -gn)" /run/kiri/docker.sock

@@ -193,12 +193,10 @@ test("container observation requires both owned Compose services to be running",
   const { stack, run } = await fixture();
   run.mockImplementation(async (_command, args) => {
     if (args[0] === "compose" && args.includes("ps"))
-      return [
+      return JSON.stringify([
         { Service: "app", State: "running" },
         { Service: "controller", State: "running" },
-      ]
-        .map((value) => JSON.stringify(value))
-        .join("\n");
+      ]);
     return "";
   });
   expect(await stack.containersRunning()).toBe(true);

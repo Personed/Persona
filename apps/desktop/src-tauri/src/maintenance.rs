@@ -203,6 +203,35 @@ pub fn validated_profile() -> Result<std::path::PathBuf, String> {
     validate_profile_paths(&base, &crate::layout::data(), &expected)
 }
 
+#[cfg(windows)]
+pub fn uses_kiri_profile() -> Result<bool, String> {
+    let directory = selected_docker_profile(&crate::layout::data())?;
+    let engine = directory.join("container-engine");
+    if engine.exists() {
+        no_links(&engine)?;
+        return match std::fs::read_to_string(engine).as_deref().map(str::trim) {
+            Ok("kiri") => Ok(true),
+            Ok("docker") => Ok(false),
+            _ => Err("Runtime do perfil inválido.".into()),
+        };
+    }
+    let compose = directory.join("compose.json");
+    if compose.exists() {
+        no_links(&compose)?;
+        let value: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(compose).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        return match value["services"]["controller"]["environment"]["PERSONA_CONTAINER_ENGINE"]
+            .as_str()
+        {
+            Some("kiri") => Ok(true),
+            None | Some("docker") => Ok(false),
+            _ => Err("Runtime do perfil inválido.".into()),
+        };
+    }
+    Ok(!directory.join("stack.json").exists())
+}
+
 pub fn validated_docker_profile() -> Result<std::path::PathBuf, String> {
     let base = crate::layout::base();
     let expected = if base.join("installer.json").is_file() {

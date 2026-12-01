@@ -66,7 +66,7 @@ export function ComputerLocation({
       if (autoPrepare && !canIsolate)
         throw new Error(t("每个 Bot 都需要一个独立的 Kiri 工作环境。"));
       const selectedMode = autoPrepare ? "dedicated" : mode;
-      if (selectedMode !== "process" && local) {
+      if (selectedMode !== "process" && local && deployment === "native") {
         const result = await window.personaDesktop?.prepare();
         if (result && !result.ok) throw new Error(result.error);
       }

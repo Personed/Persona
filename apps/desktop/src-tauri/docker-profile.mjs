@@ -84,6 +84,39 @@ export async function pilotDockerProfilePaths(
   return profilePaths(base, name);
 }
 
+export async function pilotContainerEngine(directory) {
+  for (const [file, readEngine] of [
+    ["container-engine", (text) => text.trim()],
+    [
+      "compose.json",
+      (text) =>
+        JSON.parse(text).services?.controller?.environment
+          ?.PERSONA_CONTAINER_ENGINE ?? "docker",
+    ],
+  ]) {
+    const path = join(directory, file);
+    try {
+      await assertNoDockerLinks(path);
+      const engine = readEngine(await readFile(path, "utf8"));
+      if (engine !== "docker" && engine !== "kiri")
+        throw new Error("Invalid container engine in desktop profile");
+      return engine;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  // Pre-Kiri restores can have stack metadata before Compose was generated.
+  const stack = join(directory, "stack.json");
+  try {
+    await assertNoDockerLinks(stack);
+    await lstat(stack);
+    return "docker";
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return "kiri";
+  }
+}
+
 export async function newPilotDockerProfilePaths(
   directory = layout.dataDirectory,
 ) {

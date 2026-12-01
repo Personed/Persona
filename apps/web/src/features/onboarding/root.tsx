@@ -100,14 +100,19 @@ export function Onboarding({
                   canIsolate={setup.canIsolate}
                   deployment={setup.deployment}
                   initialComputer={setup.binding.computer}
-                  autoPrepare={computer && setup.canIsolate}
+                  autoPrepare={
+                    computer &&
+                    setup.canIsolate &&
+                    setup.binding.computerId === null &&
+                    setup.binding.revision === 0
+                  }
                   onReady={advance}
                 />
               </div>
               {step === 1 && (
                 <ModelSetup
                   botId={setup.botId}
-                  onBack={() => setStep(0)}
+                  onBack={setup.canIsolate ? undefined : () => setStep(0)}
                   onReady={() =>
                     void refresh()
                       .then((next) => {
