@@ -35,16 +35,24 @@ elif [ -f .env ]; then
 fi
 project=${COMPOSE_PROJECT_NAME:-}
 if [ -z "$project" ] && [ -n "$compose_env" ]; then
-  # Let Compose read .env with its own quoting and interpolation rules.
-  # The config command needs the CLI, but does not contact the engine.
-  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-    configuration=$(docker compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
-  else
+  # Read dotenv through Compose, without using the Kiri wrapper: even
+  # "kiri compose config" requires the daemon we have not selected yet.
+  compose_cli=docker
+  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
     if ! command -v kiri >/dev/null 2>&1; then
       sh deploy/install-kiri.sh
     fi
-    configuration=$(KIRI_SOCKET=/run/kiri/docker.sock kiri compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
+    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+      compose_cli=docker
+    elif [ -x /usr/libexec/kiri/bin/docker ] &&
+         /usr/libexec/kiri/bin/docker compose version >/dev/null 2>&1; then
+      compose_cli=/usr/libexec/kiri/bin/docker
+    else
+      echo 'Docker Compose CLI not found. Install the full Kiri package or Docker Compose.' >&2
+      exit 1
+    fi
   fi
+  configuration=$("$compose_cli" compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
   project=$(printf '%s\n' "$configuration" | awk '
     /^name: / {
       name = substr($0, 7)
@@ -184,18 +192,20 @@ run_compose() {
 run_compose build
 run_compose run --rm --no-deps -v "$PWD:/source:ro" controller $install
 run_compose up -d --wait --wait-timeout 120
+# Compose has already started this stack. Keep targeting it on retries,
+# even if the optional published-port check below reports a host problem.
+mv -f "$pending" "$state_file"
 if command -v curl >/dev/null 2>&1; then
   attempts=0
   until curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4310/health >/dev/null; do
     if [ "$attempts" -ge 30 ]; then
-      echo 'Persona passed container health checks but did not respond on port 4310.' >&2
+      echo "Persona passed container health checks but did not respond on port 4310. Project $project remains on $engine." >&2
       exit 1
     fi
     attempts=$((attempts + 1))
     sleep 1
   done
 fi
-mv -f "$pending" "$state_file"
 owner_code_directory=$(mktemp -d)
 printf '%s\n' 'Persona: http://localhost:4310'
 if run_compose cp app:/data/owner-code "$owner_code_directory" 2>/dev/null &&
