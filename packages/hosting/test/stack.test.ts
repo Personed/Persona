@@ -65,7 +65,10 @@ test("container hosting starts only on selection and resumes its owned installat
   expect(
     spec.services.controller.volumes.some(
       (item: { source: string; target: string }) =>
-        item.source === "/run/kiri/docker.sock" &&
+        item.source ===
+          (process.platform === "win32"
+            ? "/var/run/docker.sock"
+            : "/run/kiri/docker.sock") &&
         item.target === "/var/run/docker.sock",
     ),
   ).toBe(true);

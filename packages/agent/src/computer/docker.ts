@@ -141,7 +141,8 @@ export class DockerComputer {
       kind: config.kind,
       id: config.id,
       volume: config.volume,
-      host: config.ssh?.host ?? "kiri-local",
+      host:
+        config.ssh?.host ?? (usesKiri(config) ? "kiri-local" : "docker-local"),
       user: config.ssh?.user,
       port: config.ssh?.port,
     };
