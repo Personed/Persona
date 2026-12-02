@@ -1,9 +1,13 @@
 package evidence
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	pngencoding "image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,5 +136,39 @@ func TestRegistryPreservesImageResult(t *testing.T) {
 	}
 	if err := recording.Finish("complete", nil, ""); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func BenchmarkRecordingArtifacts(b *testing.B) {
+	if DiscoverProgram() == "" {
+		b.Skip("persona-evidence binary is not built")
+	}
+	frames := make([][]byte, 20)
+	for i := range frames {
+		img := image.NewRGBA(image.Rect(0, 0, 320, 180))
+		for x := 0; x < 320; x++ {
+			img.SetRGBA(x, i%180, color.RGBA{R: uint8(i * 11), G: 80, B: 160, A: 255})
+		}
+		var png bytes.Buffer
+		if err := pngencoding.Encode(&png, img); err != nil {
+			b.Fatal(err)
+		}
+		frames[i] = png.Bytes()
+	}
+	service := NewService(b.TempDir(), "")
+	b.ReportAllocs()
+	for b.Loop() {
+		recording, err := service.Start(context.Background(), ExecutionMeta{BotID: 1, TaskID: 2, Runtime: RuntimeInfo{Kind: "process"}})
+		if err != nil {
+			b.Fatal(err)
+		}
+		for i := 0; i < 20; i++ {
+			if err := recording.Artifact(ArtifactMeta{Kind: "screenshot", Name: "frame.png", MimeType: "image/png"}, frames[i]); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if err := recording.Finish("complete", nil, ""); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
