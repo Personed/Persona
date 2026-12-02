@@ -182,6 +182,7 @@ function ToolRecord({
 
 export function WorkEntry({ item, botId }: { item: WorkItem; botId: number }) {
   const [expanded, setExpanded] = useState(Boolean(item.input?.command));
+  const { language } = useI18n();
   const event = item.message.activity;
   const time =
     item.startedAt === undefined ? undefined : new Date(item.startedAt);
@@ -189,6 +190,8 @@ export function WorkEntry({ item, botId }: { item: WorkItem; botId: number }) {
   const preview = text(
     input.description ?? input.file_path ?? input.path ?? input.query,
   );
+  const detail =
+    typeof item.detail === "string" && item.detail ? item.detail : item.label;
   return (
     <li
       className="work-entry"
@@ -262,11 +265,7 @@ export function WorkEntry({ item, botId }: { item: WorkItem; botId: number }) {
           ))}
         </ul>
       ) : (
-        <p>
-          {typeof item.detail === "string" && item.detail
-            ? item.detail
-            : item.label}
-        </p>
+        <p>{item.message.error ? displayFailure(detail, language) : detail}</p>
       )}
       {time && item.kind !== "thinking" && (
         <time dateTime={time.toISOString()} title={time.toLocaleString()}>
