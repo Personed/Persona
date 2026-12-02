@@ -9,13 +9,13 @@ The first production slice records:
 - one execution manifest per Bot task attempt;
 - ordered engine events with monotonic sequence numbers and timestamps;
 - process diagnostics on stderr;
-- screenshots returned by browser/desktop tools as binary artifacts;
+- independently captured adaptive browser/desktop frames and screenshots returned by browser/desktop tools as binary artifacts;
 - a thumbnail, visual-change measurement and keyframe comparison for each decoded screenshot;
 - an animated PNG session recording assembled from changed visual keyframes, with unchanged periods compressed into frame delays;
-- a trace artifact for each product/computer tool result;
+- a trace artifact for each product/computer tool result, shell command lifecycle events, separated command output when Pi exposes it, and common test reports discovered inside the actual work computer;
 - content hashes, sizes, artifact references, runtime metadata and explicit verification limitations.
 
-The target slices add continuous adaptive video, test-report discovery, workspace state snapshots, Kiri capability probes and chat-native evidence presentation. A missing capability must be written to the manifest as a limitation, never silently treated as verified.
+Remaining target slices add workspace state snapshots, hardware-encoded video, stronger command/stream attribution where the engine does not expose separated streams, measured performance gates and broader Kiri capability probes. A missing capability must be written to the manifest or ordered events as a limitation, never silently treated as verified.
 
 ## SDD
 
@@ -32,7 +32,7 @@ The target slices add continuous adaptive video, test-report discovery, workspac
 1. `Runtime.executeEngine` resolves the workspace and work-computer metadata.
 2. Go starts `persona-evidence record --dir <execution-dir>` for that task only. No capture process exists while the Bot is idle.
 3. Go sends a versioned `start` frame containing Bot ID, task ID, execution ID and limitations. `runtime` describes the process running Pi; `runtime.workComputer` separately describes the Bot's bound Kiri/Docker-compatible work computer, so a tool container is never represented as the engine process environment.
-4. Engine events and tool calls stream to the recorder. Image content is written as binary artifact payloads, not base64 video transport.
+4. Engine events and tool calls stream to the recorder. An adaptive capture loop independently observes the desktop (falling back to browser observation) while the task runs: visual changes restore roughly one frame per second, unchanged screens back off to five seconds, exact duplicate bytes are not rewritten, and capture stops at the task end or a 600-frame execution bound. Image content is written as binary artifact payloads, not base64 video transport.
 5. On success, failure or cancellation Go sends `finish`; Rust writes the final manifest and exits. If the process dies first, `recover` marks the execution interrupted from the files already durably written.
 
 Evidence lives outside the Kiri container in `<data>/evidence/bots/<bot>/tasks/<task>/<execution>/`, so deleting a container does not delete published evidence.
@@ -104,8 +104,8 @@ The implementation must measure CPU, RAM, I/O and storage with evidence on and o
 1. Land the Rust recorder, content-addressed storage, recovery, retention, Go orchestration, engine diagnostics, tool screenshots and trace artifacts.
 2. Expose exact Kiri container ID and image digest through the controller capability layer; when image inspection is unsupported, keep the container ID and record an explicit digest limitation.
 3. Copy the finalized manifest, compact session animation, bounded screenshots and test reports into durable chat files and deliver one task evidence message. The implementation now uses this path; validate it end-to-end in Kiri.
-4. Add continuous adaptive frame capture by reusing Cua/browser capture, hardware video encoding with software fallback and richer visual timelines. The current slice already renders event-supplied screenshot keyframes as animated PNG evidence.
-5. Capture stdout/stderr of model-invoked shell commands as structured streams, then add performance benchmarks. Workspace Git state is recorded when the task workspace is a checkout; small common test reports are collected as evidence artifacts.
+4. Continuous adaptive capture now reuses the work computer's Cua/browser observation path. Add hardware video encoding with software fallback and richer visual timelines.
+5. Shell command starts/ends are recorded, with separated stdout/stderr artifacts when Pi exposes them and explicit `outputSeparation` metadata. Common small test reports are scanned inside local or remote workspaces after the task. Add performance benchmarks and complete workspace-state snapshots.
 
 ## Test plan
 
@@ -116,4 +116,4 @@ The implementation must measure CPU, RAM, I/O and storage with evidence on and o
 - Kiri acceptance on a Linux-capable machine: execute a real browser task, verify screenshot artifacts, raw events, manifest hashes and evidence survival after container rebuild.
 - Performance acceptance: compare baseline and evidence-enabled executions and record CPU/RAM/I/O/storage overhead.
 
-Current slice limitation: continuous independent frame capture, exact command-level stdout/stderr attribution and continuous independent capture are not complete. Animated session evidence is assembled from screenshots emitted by existing Cua/browser tool paths, downscaled to a bounded canvas for chat delivery; Kiri digest support is probed explicitly and missing support is a manifest limitation.
+Current slice limitation: hardware-encoded video and complete workspace-state snapshots are not implemented. Command output separation depends on Pi's result schema; when only combined text exists it is stored as a trace artifact and `outputSeparation` is false. Animated session evidence is downscaled to a bounded canvas for chat delivery. Kiri digest support is probed explicitly and missing support is a manifest limitation.
