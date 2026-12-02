@@ -3,9 +3,12 @@ package computers
 import (
 	"context"
 	"fmt"
+	"io"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/Personed/Persona/internal/agent"
 	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/rpc"
 	"github.com/Personed/Persona/internal/worker"
@@ -331,7 +334,7 @@ func (c *Catalog) Workspace(ctx context.Context, botID int64) (computer.Target, 
 				if err := target.ensureWorkDir(botID); err != nil {
 					return nil, "", err
 				}
-				return client, target.workDir(botID), nil
+				return &workspaceTarget{catalog: c, botID: botID, client: client, dir: target.workDir(botID)}, target.workDir(botID), nil
 			}
 			_ = client.Close()
 			delete(s.workers, key)
@@ -349,7 +352,7 @@ func (c *Catalog) Workspace(ctx context.Context, botID int64) (computer.Target, 
 	var w serviceWorker = client
 	s.workers[key] = &w
 	s.records[key] = record.ID
-	return client, workDir, nil
+	return &workspaceTarget{catalog: c, botID: botID, client: client, dir: workDir}, workDir, nil
 }
 
 // release returns control to the Bot (services.ts release).
@@ -368,3 +371,70 @@ func (s *services) release(service string, botID int64, lease int64) {
 		ctl.revision++
 	}()
 }
+
+// workspaceTarget binds the shared worker client to one Bot workspace. The
+// worker process is intentionally shared by the computer; service observations
+// are not, because their browser profile and evidence belong to the Bot's dir.
+type workspaceTarget struct {
+	catalog *Catalog
+	botID   int64
+	client  *worker.Client
+	dir     string
+}
+
+func (t *workspaceTarget) Info(ctx context.Context) (computer.Info, error) {
+	return t.client.Info(ctx)
+}
+
+func (t *workspaceTarget) Start(ctx context.Context, command computer.Command) (computer.Process, error) {
+	return t.client.Start(ctx, command)
+}
+
+func (t *workspaceTarget) Stat(ctx context.Context, path string) (computer.FileInfo, error) {
+	return t.client.Stat(ctx, path)
+}
+
+func (t *workspaceTarget) ReadFile(ctx context.Context, path string) (io.ReadCloser, error) {
+	return t.client.ReadFile(ctx, path)
+}
+
+func (t *workspaceTarget) WriteFile(ctx context.Context, path string, data io.Reader) error {
+	return t.client.WriteFile(ctx, path, data)
+}
+
+func (t *workspaceTarget) serviceEnabled(ctx context.Context, service string) error {
+	// Read only the bindings document here. Binding() also inspects the live
+	// container, which is far too expensive for adaptive evidence capture.
+	doc, _, err := agent.Snapshot(ctx, t.catalog.h, ComputersDoc, 0)
+	if err != nil {
+		return err
+	}
+	binding, ok := doc.Bindings[strconv.FormatInt(t.botID, 10)]
+	if !ok || binding.ComputerID == nil {
+		return errUnavailable("computer not bound")
+	}
+	if !binding.Services[service] {
+		return errUnavailable(service + " service is not enabled")
+	}
+	return nil
+}
+
+func (t *workspaceTarget) Execute(ctx context.Context, action computer.Action) (computer.Observation, error) {
+	if action.Service == "desktop" || action.Service == "browser" {
+		if err := t.serviceEnabled(ctx, action.Service); err != nil {
+			return computer.Observation{}, err
+		}
+	}
+	return t.client.ExecuteInDir(ctx, t.dir, action)
+}
+
+func (t *workspaceTarget) Observe(ctx context.Context, service string) (computer.Observation, error) {
+	if err := t.serviceEnabled(ctx, service); err != nil {
+		return computer.Observation{}, err
+	}
+	return t.client.ObserveInDir(ctx, t.dir, service)
+}
+
+// Close does not end the shared computer worker: the catalog owns that worker
+// and other Bots may still be using it. closeRecord is the lifecycle boundary.
+func (t *workspaceTarget) Close() error { return nil }

@@ -722,21 +722,33 @@ func (p *process) Kill() error {
 // Execute implements computer.Target for Options.WorkDir. It journals the action
 // under a fresh call ID; task callers use Act with the engine's call ID.
 func (c *Client) Execute(ctx context.Context, action computer.Action) (computer.Observation, error) {
+	return c.ExecuteInDir(ctx, c.options.WorkDir, action)
+}
+
+// ExecuteInDir is Execute for one Bot workspace. Shared workers serve several
+// Bots, so evidence and observations must never reuse the first workspace that
+// opened the worker.
+func (c *Client) ExecuteInDir(ctx context.Context, dir string, action computer.Action) (computer.Observation, error) {
 	callID, err := newToken()
 	if err != nil {
 		return computer.Observation{}, err
 	}
-	return c.Act(ctx, ComputerCall{Dir: c.options.WorkDir, CallID: callID, Action: action})
+	return c.Act(ctx, ComputerCall{Dir: dir, CallID: callID, Action: action})
 }
 
 // Observe implements computer.Target with the driver's native observation:
 // get_desktop_state for the desktop, agent_browser_snapshot for the browser.
 func (c *Client) Observe(ctx context.Context, service string) (computer.Observation, error) {
+	return c.ObserveInDir(ctx, c.options.WorkDir, service)
+}
+
+// ObserveInDir is Observe for one Bot workspace on a shared worker.
+func (c *Client) ObserveInDir(ctx context.Context, dir, service string) (computer.Observation, error) {
 	name := "get_desktop_state"
 	if service == "browser" {
 		name = "agent_browser_snapshot"
 	}
-	return c.Act(ctx, ComputerCall{Dir: c.options.WorkDir, Action: computer.Action{Service: service, Name: name}})
+	return c.Act(ctx, ComputerCall{Dir: dir, Action: computer.Action{Service: service, Name: name}})
 }
 
 // Close ends the connection. The worker then kills every program it started.

@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/evidence"
+	"github.com/Personed/Persona/internal/rpc"
 )
 
 const (
@@ -82,6 +84,11 @@ func observeScreen(ctx context.Context, target computer.Target, capabilities map
 	return "", computer.Observation{}, last
 }
 
+func captureServiceUnavailable(err error) bool {
+	var rpcErr *rpc.Error
+	return errors.As(err, &rpcErr) && rpcErr.Code == "SERVICE_UNAVAILABLE"
+}
+
 func (c *evidenceCapture) run(ctx context.Context, target computer.Target, recorder *evidence.Recording, capabilities map[string]bool) {
 	defer close(c.done)
 	interval := captureActiveInterval
@@ -98,6 +105,10 @@ func (c *evidenceCapture) run(ctx context.Context, target computer.Target, recor
 		}
 		service, observation, err := observeScreen(ctx, target, capabilities)
 		if err != nil {
+			if captureServiceUnavailable(err) {
+				_ = recorder.Event("screen_capture", map[string]any{"status": "disabled", "error": err.Error()})
+				return
+			}
 			failures++
 			if failures == 3 {
 				_ = recorder.Event("screen_capture", map[string]any{"status": "waiting", "error": err.Error()})
