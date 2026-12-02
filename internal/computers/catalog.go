@@ -576,13 +576,13 @@ func (c *Catalog) Manage(ctx context.Context, id, action string) (View, error) {
 			return nil
 		})
 	}
-	// Lifecycle operations invalidate every cached worker on this computer.
-	// Close them before stopping or rebuilding the container so the next task
-	// dials the new worker instead of reusing a dead stdio connection.
-	c.svcs.closeRecord(id)
 	if err := c.target(*item).manage(ctx, action, requireIdleBound); err != nil {
 		return View{}, err
 	}
+	// Lifecycle operations invalidate every cached worker on this computer.
+	// Close them only after the idle check and lifecycle action succeed so a
+	// rejected stop cannot interrupt the running task it was meant to protect.
+	c.svcs.closeRecord(id)
 	return c.view(ctx, *item)
 }
 
