@@ -127,6 +127,19 @@
   gap: var(--space-2);
   white-space: nowrap;
 }
+.computer-view-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-viewer-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .computer-view-hint {
+    display: none;
+  }
+}
 .computer-live-dot {
   width: var(--space-2);
   height: var(--space-2);

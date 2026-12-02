@@ -158,6 +158,11 @@ export function ComputerViewer({
                   ? t("已断开")
                   : t("连接中")}
         </span>
+        <span className="computer-view-hint">
+          {service === "desktop"
+            ? t("这是一个隔离的空桌面。Bot 打开的窗口会显示在这里。")
+            : t("此视图显示 Bot 的当前页面。空白表示 Bot 还没有打开页面。")}
+        </span>
         <div className="detail-inline">
           {controlling && (
             <Button

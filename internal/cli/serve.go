@@ -135,7 +135,16 @@ func publishExecutionEvidence(ctx context.Context, files *delivery.Service, botI
 			}
 		}
 	}
-	text := fmt.Sprintf("Evidência de execução pronta: %s; %d artefatos registrados.", manifest.Status, len(manifest.Artifacts))
+	statusText := map[string]string{
+		"complete":    "concluída",
+		"failed":      "com falha",
+		"cancelled":   "cancelada",
+		"interrupted": "interrompida",
+	}[manifest.Status]
+	if statusText == "" {
+		statusText = manifest.Status
+	}
+	text := fmt.Sprintf("Evidência de execução pronta: %s; %d artefatos registrados.", statusText, len(manifest.Artifacts))
 	if skipped > 0 {
 		text += fmt.Sprintf(" %d artefatos grandes ou ilegíveis permanecem apenas no arquivo de evidências.", skipped)
 	}

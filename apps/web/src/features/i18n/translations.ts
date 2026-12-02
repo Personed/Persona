@@ -351,6 +351,10 @@ export const translations: Record<Language, Record<string, string>> = {
     尚未启用: "ainda não está ativado",
     "服务正在准备。首次配置可能需要几分钟。":
       "O serviço está sendo preparado. A primeira configuração pode levar alguns minutos.",
+    "这是一个隔离的空桌面。Bot 打开的窗口会显示在这里。":
+      "Esta é uma área de trabalho isolada e vazia. As janelas abertas pelo Bot aparecem aqui.",
+    "此视图显示 Bot 的当前页面。空白表示 Bot 还没有打开页面。":
+      "Esta visualização mostra a página atual do Bot. Se estiver em branco, o Bot ainda não abriu uma página.",
     启用: "Ativar",
     请联系管理员启用: "Entre em contato com o administrador para ativar ",
     接管: "Assumir controle",

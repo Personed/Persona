@@ -1,7 +1,8 @@
 import type { ChatMessage } from "@persona/agent/messages";
 import { useState } from "react";
-import { translate } from "../i18n/context.tsx";
+import { translate, useI18n } from "../i18n/context.tsx";
 import { Attachments } from "./attachments.tsx";
+import { displayFailure } from "./error-message.tsx";
 import { MessageContent } from "./message-content.tsx";
 import { MessageDetail } from "./message-detail.tsx";
 import { type WorkItem, workStatus } from "./work-state.ts";
@@ -49,6 +50,7 @@ function ToolRecord({
   message?: ChatMessage;
   botId: number;
 }) {
+  const { language } = useI18n();
   const native = message?.native ?? {};
   const input = item.input ?? {};
   const result = object(native.result);
@@ -143,7 +145,10 @@ function ToolRecord({
       ))}
       {Boolean(native.error) && (
         <pre role="alert">
-          {text(object(native.error).message) || text(native.error)}
+          {displayFailure(
+            text(object(native.error).message) || text(native.error),
+            language,
+          )}
         </pre>
       )}
       {native.kind === "edit" &&
