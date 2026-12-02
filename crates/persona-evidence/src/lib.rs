@@ -48,6 +48,8 @@ pub struct ArtifactMeta {
     pub mime_type: String,
     #[serde(rename = "callId", default)]
     pub call_id: String,
+    #[serde(rename = "createdUnixMs", default)]
+    pub created_unix_ms: Option<u64>,
     #[serde(default)]
     pub source: Value,
 }
@@ -346,7 +348,7 @@ impl Recorder {
             return Err(fail("recording is already finished"));
         }
         validate_artifact(&meta)?;
-        let created_unix_ms = now_unix_ms();
+        let created_unix_ms = meta.created_unix_ms.unwrap_or_else(now_unix_ms);
         let kind = meta.kind.clone();
         let name = meta.name.clone();
         let call_id = meta.call_id.clone();
@@ -514,6 +516,7 @@ impl Recorder {
                 name: thumbnail_name,
                 mime_type: "image/png".into(),
                 call_id: call_id.into(),
+                created_unix_ms: None,
                 source: json!({"frame":hash}),
             },
             thumbnail_png.len() as u64,
@@ -651,6 +654,7 @@ impl Recorder {
                     name: "session.apng".into(),
                     mime_type: "image/apng".into(),
                     call_id: String::new(),
+                    created_unix_ms: Some(self.started_unix_ms),
                     source,
                 },
                 bytes,
@@ -1109,6 +1113,7 @@ mod tests {
                 name: format!("{call}.png"),
                 mime_type: "image/png".into(),
                 call_id: call.into(),
+                created_unix_ms: None,
                 source: Value::Null,
             },
             data.len() as u64,
@@ -1164,6 +1169,7 @@ mod tests {
             .find(|item| item.kind == "video")
             .unwrap();
         assert_eq!(1, video.source["compressedFrames"]);
+        assert_eq!(manifest.started_unix_ms, video.created_unix_ms);
         let video_bytes = fs::read(dir.join(&video.path)).unwrap();
         assert!(video_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(video_bytes.windows(4).any(|chunk| chunk == b"acTL"));
@@ -1190,7 +1196,7 @@ mod tests {
 
     #[test]
     fn duplicate_content_keeps_distinct_logical_kinds() {
-        let dir = tempdir("record").join("exec-kinds");
+        let dir = tempdir("kinds").join("exec-kinds");
         let mut recorder = Recorder::create(&dir, meta()).unwrap();
         let data = br#"<testsuite tests="1"/>"#;
         let mut ids = vec![];
@@ -1203,6 +1209,7 @@ mod tests {
                             name: format!("{kind}.xml"),
                             mime_type: "application/xml".into(),
                             call_id: String::new(),
+                            created_unix_ms: None,
                             source: json!({}),
                         },
                         data.len() as u64,
@@ -1288,6 +1295,7 @@ mod tests {
                 name: "../bad".into(),
                 mime_type: "text/plain".into(),
                 call_id: String::new(),
+                created_unix_ms: None,
                 source: Value::Null,
             },
             1,
