@@ -24,6 +24,7 @@ import (
 // optional while deployments migrate; set PERSONA_EVIDENCE_REQUIRED=1 to fail closed.
 var ErrUnavailable = errors.New("evidence recorder binary is not installed")
 
+// RuntimeInfo identifies the environment that executed or supported one task.
 type RuntimeInfo struct {
 	Kind         string          `json:"kind"`
 	ContainerID  string          `json:"containerId,omitempty"`
@@ -38,6 +39,7 @@ type RuntimeInfo struct {
 	WorkComputer *RuntimeInfo    `json:"workComputer,omitempty"`
 }
 
+// ExecutionMeta binds one recording to its Bot, task, execution and runtime.
 type ExecutionMeta struct {
 	ExecutionID string      `json:"executionId"`
 	TaskID      int64       `json:"taskId"`
@@ -46,6 +48,7 @@ type ExecutionMeta struct {
 	Limitations []string    `json:"limitations,omitempty"`
 }
 
+// ArtifactMeta describes one binary evidence artifact.
 type ArtifactMeta struct {
 	Kind     string          `json:"kind"`
 	Name     string          `json:"name"`
@@ -54,6 +57,7 @@ type ArtifactMeta struct {
 	Source   json.RawMessage `json:"source,omitempty"`
 }
 
+// Service starts and tracks evidence recorders for active tasks.
 type Service struct {
 	Root     string
 	Program  string
@@ -63,10 +67,12 @@ type Service struct {
 	active map[string]*Recording
 }
 
+// NewService creates an evidence service rooted at root. program overrides recorder discovery.
 func NewService(root, program string) *Service {
 	return &Service{Root: root, Program: program, Required: os.Getenv("PERSONA_EVIDENCE_REQUIRED") == "1", active: map[string]*Recording{}}
 }
 
+// DiscoverProgram finds the persona-evidence binary beside the service, on PATH, or in a development build tree.
 func DiscoverProgram() string {
 	if configured := os.Getenv("PERSONA_EVIDENCE_BIN"); configured != "" {
 		return configured
@@ -184,6 +190,7 @@ func (s *Service) Start(ctx context.Context, meta ExecutionMeta) (*Recording, er
 	return r, nil
 }
 
+// Active returns the task's running recorder, if one exists.
 func (s *Service) Active(botID, taskID int64) *Recording {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -198,6 +205,7 @@ func (s *Service) forget(r *Recording) {
 	s.mu.Unlock()
 }
 
+// Recording is one live evidence recorder process.
 type Recording struct {
 	service *Service
 	cmd     *exec.Cmd
@@ -231,6 +239,7 @@ func timeUnixMs() int64 { return time.Now().UnixMilli() }
 
 const maxInlineEventBytes = 768 * 1024
 
+// Event appends one ordered JSON event, storing oversized event data as a trace artifact first.
 func (r *Recording) Event(kind string, data any) error {
 	if r == nil {
 		return nil
@@ -253,6 +262,7 @@ func (r *Recording) Event(kind string, data any) error {
 	return r.write(map[string]any{"v": 1, "type": "event", "eventType": kind, "timeUnixMs": timeUnixMs(), "data": value, "bytes": 0}, nil)
 }
 
+// Stream appends stdout or stderr bytes to the recording.
 func (r *Recording) Stream(stream string, data []byte) error {
 	if r == nil || len(data) == 0 {
 		return nil
@@ -260,6 +270,7 @@ func (r *Recording) Stream(stream string, data []byte) error {
 	return r.write(map[string]any{"v": 1, "type": "stream", "stream": stream, "timeUnixMs": timeUnixMs(), "bytes": len(data)}, data)
 }
 
+// Artifact streams one binary artifact into content-addressed evidence storage.
 func (r *Recording) Artifact(meta ArtifactMeta, data []byte) error {
 	if r == nil || len(data) == 0 {
 		return nil
@@ -267,6 +278,7 @@ func (r *Recording) Artifact(meta ArtifactMeta, data []byte) error {
 	return r.write(map[string]any{"v": 1, "type": "artifact", "artifact": meta, "timeUnixMs": timeUnixMs(), "bytes": len(data)}, data)
 }
 
+// Finish finalizes the recording and waits for the Rust manifest write.
 func (r *Recording) Finish(status string, exitCode *int, failure string) error {
 	if r == nil {
 		return nil
@@ -321,6 +333,7 @@ func (w StreamWriter) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
+// Dir returns the execution evidence directory.
 func (r *Recording) Dir() string {
 	if r == nil {
 		return ""

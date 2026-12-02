@@ -101,7 +101,7 @@ func (r *registry) recordResult(rec *Recording, call tools.Call, result tools.Re
 		}
 	}
 	if encoded, marshalErr := json.Marshal(map[string]any{
-		"call":   map[string]any{"botId": call.BotID, "taskId": call.TaskID, "callId": call.CallID, "name": call.Name, "input": json.RawMessage(call.Input)},
+		"call":   map[string]any{"botId": call.BotID, "taskId": call.TaskID, "callId": call.CallID, "name": call.Name, "input": call.Input},
 		"result": trace, "error": message,
 	}); marshalErr == nil {
 		_ = rec.Artifact(ArtifactMeta{Kind: "trace", Name: safeName(call.Name) + "-result.json", MimeType: "application/json", CallID: call.CallID}, encoded)
