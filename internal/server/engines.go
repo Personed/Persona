@@ -104,7 +104,7 @@ func (r agentRoutes) profileOf(ctx context.Context, id int64) (any, error) {
 		}
 		entry["version"], entry["models"] = version, models
 		if e.ID == config.Provider {
-			if inspected, ok := r.rt.Inspection(e.ID); ok {
+			if inspected, ok := r.rt.Inspection(ctx, id, e.ID); ok {
 				connection = inspected
 			}
 			for _, m := range models {

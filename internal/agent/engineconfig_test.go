@@ -36,7 +36,7 @@ func TestConfigurePreparesInspectedModel(t *testing.T) {
 	if doc.Revision != 1 || !doc.Prepared || *doc.Config.Model != model {
 		t.Fatalf("doc = %+v", doc)
 	}
-	if inspected, ok := rt.Inspection("pi"); !ok || len(inspected.Models) != 2 || !inspected.Authenticated {
+	if inspected, ok := rt.Inspection(context.Background(), 1, "pi"); !ok || len(inspected.Models) != 2 || !inspected.Authenticated {
 		t.Fatalf("inspection = %+v", inspected)
 	}
 	var work *WorkError
