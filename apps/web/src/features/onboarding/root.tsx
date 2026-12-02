@@ -63,7 +63,10 @@ export function Onboarding({
   const advance = () =>
     void refresh()
       .then((next) => {
-        if (next.configured && next.computer) setFinished(true);
+        if (!next.computer) {
+          setStep(0);
+          setError(t("电脑准备失败，请重试。"));
+        } else if (next.configured) setFinished(true);
         else setStep(1);
       })
       .catch((cause) => setError(cause.message));
@@ -109,7 +112,7 @@ export function Onboarding({
                   onReady={advance}
                 />
               </div>
-              {step === 1 && (
+              {step === 1 && setup.computer && (
                 <ModelSetup
                   botId={setup.botId}
                   onBack={setup.canIsolate ? undefined : () => setStep(0)}

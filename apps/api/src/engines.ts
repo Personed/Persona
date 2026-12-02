@@ -45,14 +45,33 @@ export function engineRouter(bots: Bots, runtime?: Runtime) {
     if (!runtime) throw new ORPCError("NOT_IMPLEMENTED");
     return runtime;
   }
+  async function inspect(
+    runtime: Runtime,
+    botId: number,
+    selected: Parameters<Runtime["connections"]["inspect"]>[1],
+    refresh?: boolean,
+  ) {
+    try {
+      return await runtime.connections.inspect(
+        botId,
+        selected,
+        context,
+        refresh,
+      );
+    } catch (error) {
+      if (error instanceof WorkError)
+        throw new ORPCError(error.code, { message: error.message });
+      throw error;
+    }
+  }
   return {
     catalog: os.handler(() => engineCatalog()),
     available: os.input(botTarget).handler(async ({ input }) => {
       const runtime = await target(input.botId);
-      return runtime.connections.inspect(
+      return inspect(
+        runtime,
         input.botId,
         (await runtime.profile(input.botId, context)).config,
-        context,
       );
     }),
     select: os
@@ -115,10 +134,10 @@ export function engineRouter(bots: Bots, runtime?: Runtime) {
         const runtime = await target(input.botId);
         const selected =
           input.config ?? (await runtime.profile(input.botId, context)).config;
-        return runtime.connections.inspect(
+        return inspect(
+          runtime,
           input.botId,
           input.provider ? { ...selected, provider: input.provider } : selected,
-          context,
           input.refresh,
         );
       }),

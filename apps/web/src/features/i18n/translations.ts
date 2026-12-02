@@ -509,6 +509,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "连接 AI 账户以开始第一个任务。":
       "Conecte sua conta de IA para iniciar a primeira tarefa.",
     "请先保存模型配置。": "Salve a configuração do modelo primeiro.",
+    "请先为 Bot 分配工作电脑。":
+      "Prepare o computador de trabalho do Bot antes de escolher um modelo.",
     "请联系管理员完成初始设置。":
       "Solicite ao administrador para concluir a configuração inicial.",
     "未找到初始 Bot。请重新连接 Persona。":

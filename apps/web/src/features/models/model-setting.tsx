@@ -131,9 +131,9 @@ export function ModelSetting({
     await store.save(next, settings.admin);
     if (store.snapshot().error) setConfig(store.snapshot().selected ?? next);
   }
-  const loaded = Boolean(profile);
+  const computerAssigned = Boolean(profile?.computerId);
   useEffect(() => {
-    if (!connected || !loaded || config.provider === "acp") return;
+    if (!connected || !computerAssigned || config.provider === "acp") return;
     let current = true;
     void store.inspect(config, settings.admin, open).then(
       () => {},
@@ -144,7 +144,7 @@ export function ModelSetting({
     return () => {
       current = false;
     };
-  }, [connected, open, loaded, store, config, settings.admin]);
+  }, [connected, open, computerAssigned, store, config, settings.admin]);
   useEffect(() => {
     if (login?.state !== "waiting") return;
     let current = true;
@@ -168,7 +168,9 @@ export function ModelSetting({
       clearInterval(timer);
     };
   }, [login?.state, botId, config, store, settings.admin]);
-  const locked = Boolean(disabled || profile?.busy || busy || !settings.admin);
+  const locked = Boolean(
+    disabled || !computerAssigned || profile?.busy || busy || !settings.admin,
+  );
   const providers = (profile?.providers ?? []).filter(
     (provider) => settings.admin || provider.id === profile?.config.provider,
   );
@@ -251,9 +253,15 @@ export function ModelSetting({
             void save({ ...config, model, options: undefined })
           }
           status={connection ? t(connection.message) : ""}
-          onConfigure={settings.admin ? () => setConfiguring(true) : undefined}
+          onConfigure={
+            settings.admin && computerAssigned
+              ? () => setConfiguring(true)
+              : undefined
+          }
           notice={
-            busy ? (
+            profile && !computerAssigned ? (
+              <p className="detail-note">{t("请先为 Bot 分配工作电脑。")}</p>
+            ) : busy ? (
               <p role="status">{t("正在保存…")}</p>
             ) : settings.admin ? (
               <Button
