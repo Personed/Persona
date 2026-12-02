@@ -1,15 +1,23 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { buildContextRoot, releaseEntry } from "./layout.mjs";
+import { access, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildContextRoot, releaseEntry, runtimeDirectory } from "./layout.mjs";
 
 export async function loadPreparationOperation({
   releaseFile = releaseEntry,
   contextRoot = buildContextRoot,
   execute,
 } = {}) {
-  const { prepareWorkImages } = await import(
-    "../../../packages/hosting/src/install.ts"
-  );
+  const bundled = join(runtimeDirectory, "hosting-install.mjs");
+  const source = join(runtimeDirectory, "packages/hosting/src/install.ts");
+  let entry = source;
+  try {
+    await access(bundled);
+    entry = bundled;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const { prepareWorkImages } = await import(pathToFileURL(entry).href);
   let release;
   try {
     release = JSON.parse(await readFile(releaseFile, "utf8"));

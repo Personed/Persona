@@ -73,6 +73,26 @@ export async function buildRuntime(runtime) {
         js: 'import { createRequire as createDesktopRequire } from "node:module"; const require = createDesktopRequire(import.meta.url);',
       },
     });
+  const externalDependencies = {
+    name: "persona-external-dependencies",
+    setup(build) {
+      build.onResolve({ filter: /^[^./]/ }, (args) =>
+        args.path.startsWith("@persona/") || /^[a-zA-Z]:[/]/.test(args.path)
+          ? undefined
+          : { path: args.path, external: true },
+      );
+    },
+  };
+  for (const name of ["stack", "install"])
+    await build({
+      entryPoints: [join(root, `packages/hosting/src/${name}.ts`)],
+      outfile: join(runtime, `hosting-${name}.mjs`),
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node24",
+      plugins: [externalDependencies],
+    });
   await writeFile(
     join(runtime, "hosting-instance.mjs"),
     stripTypeScriptTypes(

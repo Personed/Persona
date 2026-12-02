@@ -8,23 +8,19 @@ import {
 import { releaseEntry, runtimeDirectory } from "./layout.mjs";
 
 async function hostingModule(name) {
-  const packaged = join(
+  const bundled = join(
     runtimeDirectory,
-    "node_modules",
-    "@persona",
-    "hosting",
-    "src",
-    name,
+    `hosting-${name.replace(/\.ts$/, ".mjs")}`,
   );
   try {
-    await access(packaged);
+    await access(bundled);
+    return import(pathToFileURL(bundled).href);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    return import(
-      pathToFileURL(join(runtimeDirectory, "packages/hosting/src", name)).href
-    );
   }
-  return import(pathToFileURL(packaged).href);
+  return import(
+    pathToFileURL(join(runtimeDirectory, "packages/hosting/src", name)).href
+  );
 }
 
 export async function loadPilotDockerRuntime() {
