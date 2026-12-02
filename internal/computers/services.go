@@ -18,11 +18,8 @@ type serviceKey struct {
 	botID   int64
 }
 
-func keyFor(service string, botID int64) serviceKey {
-	if service != "browser" {
-		botID = 0
-	}
-	return serviceKey{service: service, botID: botID}
+func keyFor(recordID string) serviceKey {
+	return serviceKey{service: "computer:" + recordID}
 }
 
 // control is the shared control state of one service (Control in services.ts):
@@ -109,7 +106,7 @@ func (s *services) workerFor(ctx context.Context, botID int64, service string) (
 	if err != nil {
 		return nil, "", err
 	}
-	key := keyFor(service, botID)
+	key := keyFor(record.ID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if w := s.workers[key]; w != nil {
@@ -285,7 +282,7 @@ func (c *Catalog) Workspace(ctx context.Context, botID int64) (computer.Target, 
 		return nil, "", rpc.NewError("CONFLICT", "工作电脑正在操作中。")
 	}
 	target := c.target(*record)
-	key := serviceKey{service: "workspace", botID: botID}
+	key := keyFor(record.ID)
 	s := c.svcs
 	s.mu.Lock()
 	defer s.mu.Unlock()
