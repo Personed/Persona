@@ -50,7 +50,10 @@ func (c *evidenceCapture) close() {
 func observeScreen(ctx context.Context, target computer.Target, capabilities map[string]bool) (string, computer.Observation, error) {
 	var last error
 	services := []string{}
-	if capabilities == nil || capabilities["desktopService"] {
+	// desktopService is only the user's enablement; desktop is the prepared
+	// capability. An enabled service without a driver must not hide the browser
+	// fallback behind repeated startup failures.
+	if capabilities == nil || (capabilities["desktopService"] && capabilities["desktop"]) {
 		services = append(services, "desktop")
 	}
 	if capabilities == nil || capabilities["browserService"] {
@@ -97,8 +100,20 @@ func (c *evidenceCapture) run(ctx context.Context, target computer.Target, recor
 		if err != nil {
 			failures++
 			if failures == 3 {
-				_ = recorder.Event("screen_capture", map[string]any{"status": "unavailable", "error": err.Error()})
+				_ = recorder.Event("screen_capture", map[string]any{"status": "waiting", "error": err.Error()})
+			}
+			// A browser normally does not exist yet when the task starts: the
+			// model opens it after the first model round. Keep probing at the
+			// bounded idle rate instead of disabling evidence for the whole run.
+			if failures >= 60 {
+				_ = recorder.Event("screen_capture", map[string]any{"status": "unavailable", "error": err.Error(), "failures": failures})
 				return
+			}
+			if interval < captureMaxInterval {
+				interval *= 2
+				if interval > captureMaxInterval {
+					interval = captureMaxInterval
+				}
 			}
 		} else {
 			failures = 0
