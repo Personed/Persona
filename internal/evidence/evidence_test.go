@@ -83,6 +83,13 @@ func TestRecordingEndToEnd(t *testing.T) {
 	if len(manifest.Artifacts) != 4 {
 		t.Fatalf("screenshot, thumbnail, video or large-event artifact missing: %+v", manifest.Artifacts)
 	}
+	loaded, _, err := ReadManifest(recording.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Schema != "persona-evidence/v1" || len(loaded.Artifacts) != 4 {
+		t.Fatalf("manifest reader returned incomplete data: %+v", loaded)
+	}
 }
 
 type imageTool struct{}

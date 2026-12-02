@@ -102,8 +102,8 @@ The implementation must measure CPU, RAM, I/O and storage with evidence on and o
 ## Implementation plan
 
 1. Land the Rust recorder, content-addressed storage, recovery, retention, Go orchestration, engine diagnostics, tool screenshots and trace artifacts.
-2. Expose exact Kiri container ID and image digest through the controller capability layer and remove the manifest limitation.
-3. Export evidence references through the existing artifact/file delivery path and render them in chat.
+2. Expose exact Kiri container ID and image digest through the controller capability layer; when image inspection is unsupported, keep the container ID and record an explicit digest limitation.
+3. Copy the finalized manifest, compact session animation, bounded screenshots and test reports into durable chat files and deliver one task evidence message. The implementation now uses this path; validate it end-to-end in Kiri.
 4. Add continuous adaptive frame capture by reusing Cua/browser capture, hardware video encoding with software fallback and richer visual timelines. The current slice already renders event-supplied screenshot keyframes as animated PNG evidence.
 5. Capture stdout/stderr of model-invoked shell commands as structured streams, collect test reports and workspace/git state, then add performance benchmarks.
 
@@ -116,4 +116,4 @@ The implementation must measure CPU, RAM, I/O and storage with evidence on and o
 - Kiri acceptance on a Linux-capable machine: execute a real browser task, verify screenshot artifacts, raw events, manifest hashes and evidence survival after container rebuild.
 - Performance acceptance: compare baseline and evidence-enabled executions and record CPU/RAM/I/O/storage overhead.
 
-Current slice limitation: continuous independent frame capture and exact Kiri image digest/container identity are not complete unless the manifest omits the corresponding limitation. Animated session evidence is currently assembled from screenshots emitted by existing Cua/browser tool paths.
+Current slice limitation: continuous independent frame capture, exact command-level output attribution and test-report discovery are not complete. Animated session evidence is assembled from screenshots emitted by existing Cua/browser tool paths, downscaled to a bounded canvas for chat delivery; Kiri digest support is probed explicitly and missing support is a manifest limitation.

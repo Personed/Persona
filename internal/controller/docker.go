@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Work container constants shared with deploy/workspace.Dockerfile.
@@ -198,12 +199,26 @@ type RuntimeMetadata struct {
 }
 
 // Evidence returns the live container identity without changing its lifecycle.
+// The image digest is a capability probe: Docker-compatible engines without
+// image inspection still yield the container ID and leave the digest empty.
 func (d *Docker) Evidence(ctx context.Context) (RuntimeMetadata, error) {
 	info, err := d.inspectContainer(ctx, d.config.Names().Container)
 	if err != nil {
 		return RuntimeMetadata{}, err
 	}
-	return RuntimeMetadata{ContainerID: info.ID, ImageDigest: info.Image}, nil
+	metadata := RuntimeMetadata{ContainerID: info.ID}
+	out, err := d.command(ctx, "docker", "image", "inspect", "--format", "{{json .RepoDigests}}", info.Image)
+	if err != nil {
+		return metadata, nil
+	}
+	var digests []string
+	if json.Unmarshal([]byte(out), &digests) != nil || len(digests) == 0 {
+		return metadata, nil
+	}
+	if _, digest, ok := strings.Cut(digests[0], "@"); ok {
+		metadata.ImageDigest = digest
+	}
+	return metadata, nil
 }
 
 // CheckNetwork verifies the egress policy without changing it: the proxy for web,

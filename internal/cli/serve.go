@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Personed/Persona/internal/agent"
@@ -50,6 +51,91 @@ func productTools(records store.Store, routineSvc *routines.Service, skillSvc *s
 		}
 	}
 	return registry, nil
+}
+
+// publishExecutionEvidence copies the execution proof's primary artifacts into the
+// durable chat files and delivers one compact evidence message.
+func publishExecutionEvidence(ctx context.Context, files *delivery.Service, botID, taskID int64, dir string) error {
+	manifest, rawManifest, err := evidence.ReadManifest(dir)
+	if err != nil {
+		return err
+	}
+	attachments := []delivery.Attachment{}
+	storeFile := func(name string, data []byte, artifact *evidence.ArtifactRecord) error {
+		if len(data) > delivery.MaxFileBytes {
+			return &delivery.Error{Message: "File exceeds 10 MiB"}
+		}
+		source, err := json.Marshal(map[string]any{
+			"evidence":    manifest.ExecutionID,
+			"kind":        "manifest",
+			"contentHash": "",
+		})
+		if artifact != nil {
+			source, err = json.Marshal(map[string]any{
+				"evidence":    manifest.ExecutionID,
+				"kind":        artifact.Kind,
+				"contentHash": artifact.SHA256,
+				"callId":      artifact.CallID,
+			})
+		}
+		if err != nil {
+			return err
+		}
+		file, err := files.Store(botID, name, data, source)
+		if err == nil {
+			attachments = append(attachments, file)
+		}
+		return err
+	}
+	if err := storeFile("evidence/"+manifest.ExecutionID+"/manifest.json", rawManifest, nil); err != nil {
+		return err
+	}
+	skipped := 0
+	screenshots := 0
+	reports := 0
+	ordered := append([]evidence.ArtifactRecord{}, manifest.Artifacts...)
+	for _, kind := range []string{"video", "screenshot", "test-report"} {
+		for i, artifact := range ordered {
+			if artifact.Kind != kind || artifact.Path == "" || filepath.IsAbs(artifact.Path) || strings.Contains(artifact.Path, "..") {
+				continue
+			}
+			if kind == "screenshot" && screenshots >= 4 {
+				continue
+			}
+			if kind == "test-report" && reports >= 2 {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(artifact.Path)))
+			if err != nil {
+				skipped++
+				continue
+			}
+			if len(data) > delivery.MaxFileBytes {
+				skipped++
+				continue
+			}
+			name := "evidence/" + manifest.ExecutionID + "/" + artifact.ID + "-" + artifact.Name
+			if err := storeFile(name, data, &ordered[i]); err != nil {
+				return err
+			}
+			if kind == "screenshot" {
+				screenshots++
+			}
+			if kind == "test-report" {
+				reports++
+			}
+			// A video is the compact session record; individual screenshots supplement it.
+			if kind == "video" {
+				break
+			}
+		}
+	}
+	text := fmt.Sprintf("Execution evidence ready: %s; %d artifacts recorded.", manifest.Status, len(manifest.Artifacts))
+	if skipped > 0 {
+		text += fmt.Sprintf(" %d large or unreadable artifacts remain only in the evidence archive.", skipped)
+	}
+	return files.Deliver(ctx, tools.Call{BotID: botID, TaskID: taskID, CallID: "evidence:" + manifest.ExecutionID, Name: "execution_evidence"},
+		delivery.Message{Notice: &delivery.Notice{Text: text}, Attachments: attachments})
 }
 
 // serve runs the local service. Procedures without a Go handler answer NOT_IMPLEMENTED.
@@ -217,6 +303,9 @@ func serve(ctx context.Context, args []string, stdout io.Writer) error {
 			Tools: computerTools, Approvals: approvals, Memory: memorySvc, Skills: skillSvc,
 			Evidence:            evidenceSvc,
 			EvidenceEnvironment: catalog.EvidenceEnvironment,
+			EvidenceComplete: func(ctx context.Context, botID, taskID int64, dir string) error {
+				return publishExecutionEvidence(ctx, deliverySvc, botID, taskID, dir)
+			},
 			Workspace: func(ctx context.Context, botID int64) (string, error) {
 				_, dir, err := catalog.Workspace(ctx, botID)
 				if err == nil {

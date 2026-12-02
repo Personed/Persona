@@ -42,9 +42,17 @@ func (c *Catalog) EvidenceEnvironment(ctx context.Context, botID int64) (evidenc
 		}
 		info.Limits = map[string]any{"cpus": config.CPUs, "memoryMiB": config.MemoryMiB, "pids": config.Pids}
 		if state, err := docker.inspect(ctx); err == nil && state == "running" {
+			if info.Capabilities == nil {
+				info.Capabilities = map[string]bool{}
+			}
 			if runtime, err := docker.docker.Evidence(ctx); err == nil {
 				info.ContainerID = runtime.ContainerID
 				info.ImageDigest = runtime.ImageDigest
+				info.Capabilities["containerInspect"] = true
+				info.Capabilities["imageDigest"] = runtime.ImageDigest != ""
+			} else {
+				info.Capabilities["containerInspect"] = false
+				info.Capabilities["imageDigest"] = false
 			}
 		}
 	}

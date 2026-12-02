@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"slices"
 	"sort"
 	"strconv"
@@ -56,6 +57,8 @@ type RuntimeOptions struct {
 	Evidence *evidence.Service
 	// EvidenceEnvironment describes the real work computer for the proof manifest.
 	EvidenceEnvironment func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
+	// EvidenceComplete receives the evidence directory after a recording finishes.
+	EvidenceComplete func(ctx context.Context, botID, taskID int64, dir string) error
 	// Skills resolves the skills an input selects; nil finds none.
 	Skills SkillLister
 	Now    func() time.Time
@@ -64,17 +67,18 @@ type RuntimeOptions struct {
 // Runtime admits chat input as durable submissions and tasks and runs each
 // task in a native engine session, Runtime in packages/agent/src/runtime.
 type Runtime struct {
-	a           *Agent
-	h           *Harness
-	engine      engine.Engine
-	native      bool
-	tools       tools.Registry
-	approvals   *approval.Service
-	memory      *memory.Service
-	workspace   func(ctx context.Context, botID int64) (string, error)
-	evidence    *evidence.Service
-	environment func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
-	skills      SkillLister
+	a            *Agent
+	h            *Harness
+	engine       engine.Engine
+	native       bool
+	tools        tools.Registry
+	approvals    *approval.Service
+	memory       *memory.Service
+	workspace    func(ctx context.Context, botID int64) (string, error)
+	evidence     *evidence.Service
+	environment  func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
+	evidenceDone func(ctx context.Context, botID, taskID int64, dir string) error
+	skills       SkillLister
 	// inspected holds each engine's last connection check by provider, as
 	// the connection cache in packages/agent/src/harness/connections.ts.
 	inspectMu sync.Mutex
@@ -111,7 +115,8 @@ func NewRuntime(a *Agent, opts RuntimeOptions) *Runtime {
 		registry = tools.NewRegistry()
 	}
 	return &Runtime{a: a, h: a.Harness, engine: opts.Engine, native: opts.Native, tools: registry, approvals: opts.Approvals,
-		memory: opts.Memory, workspace: opts.Workspace, evidence: opts.Evidence, environment: opts.EvidenceEnvironment, skills: opts.Skills, now: now,
+		memory: opts.Memory, workspace: opts.Workspace, evidence: opts.Evidence, environment: opts.EvidenceEnvironment,
+		evidenceDone: opts.EvidenceComplete, skills: opts.Skills, now: now,
 		stopping: map[int64]chan struct{}{}, workers: map[int64]*worker{}}
 }
 
@@ -119,6 +124,24 @@ func NewRuntime(a *Agent, opts RuntimeOptions) *Runtime {
 func (r *Runtime) Native() bool { return r.native }
 
 func (r *Runtime) ms() int64 { return r.now().UnixMilli() }
+
+// workspaceGitCommit records the exact workspace revision when it is a Git checkout.
+func workspaceGitCommit(ctx context.Context, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(probe, "git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	commit := strings.TrimSpace(string(out))
+	if len(commit) != 40 {
+		return ""
+	}
+	return commit
+}
 
 // SendInput is the send procedure's input.
 type SendInput struct {
@@ -745,7 +768,7 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	}
 	var recorder *evidence.Recording
 	if r.evidence != nil {
-		runtimeInfo := evidence.RuntimeInfo{Kind: "process", Workspace: options.WorkDir}
+		runtimeInfo := evidence.RuntimeInfo{Kind: "process", Workspace: options.WorkDir, GitCommit: workspaceGitCommit(ctx, options.WorkDir)}
 		var workComputer *evidence.RuntimeInfo
 		if r.environment != nil {
 			if current, envErr := r.environment(ctx, bot); envErr == nil {
@@ -754,8 +777,12 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 			}
 		}
 		limitations := []string{}
-		if workComputer != nil && workComputer.Kind != "process" && workComputer.ContainerID == "" {
-			limitations = append(limitations, "container identity and image digest are not yet exposed by the Kiri compatibility layer")
+		if workComputer != nil && workComputer.Kind != "process" {
+			if workComputer.ContainerID == "" {
+				limitations = append(limitations, "container identity is not exposed by the Kiri compatibility layer")
+			} else if workComputer.ImageDigest == "" {
+				limitations = append(limitations, "image digest inspection is unavailable in the Kiri compatibility layer")
+			}
 		}
 		recorder, err = r.evidence.Start(ctx, evidence.ExecutionMeta{BotID: bot, TaskID: task, Runtime: runtimeInfo, Limitations: limitations})
 		if err != nil {
@@ -770,7 +797,9 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 						status = "cancelled"
 					}
 				}
-				_ = recorder.Finish(status, nil, failure)
+				if err := recorder.Finish(status, nil, failure); err == nil && r.evidenceDone != nil {
+					_ = r.evidenceDone(context.WithoutCancel(ctx), bot, task, recorder.Dir())
+				}
 			}()
 			_ = recorder.Event("execution_start", map[string]any{"botId": bot, "taskId": task, "workDir": options.WorkDir, "model": options.Model})
 			options.Stderr = evidence.StreamWriter{Recording: recorder, Stream: "stderr"}
