@@ -29,6 +29,10 @@ export function ensureDockerPath() {
 }
 
 export function ensureKiriPath() {
+  // The native Persona supervisor has already set a pinned embedded CLI
+  // ahead of every other path. Never prefer a standalone installation.
+  if (process.platform === "darwin" && process.env.PERSONA_EMBEDDED_KIRI)
+    return;
   const candidates = [
     process.env.LOCALAPPDATA
       ? join(process.env.LOCALAPPDATA, "Kiri", "bin")

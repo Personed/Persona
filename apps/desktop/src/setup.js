@@ -15,6 +15,10 @@ const next = document.querySelector("#continue");
 let connections = [];
 let stage;
 document.documentElement.dataset.platform = bridge.platform;
+if (bridge.platform === "darwin") {
+  document.querySelector("#kiri-description").textContent =
+    "Usa o motor isolado incluído no Persona. Na primeira abertura, o Persona prepara as imagens necessárias.";
+}
 
 function setNext(label, pending = false) {
   next.textContent = label;
@@ -100,7 +104,7 @@ form.addEventListener("submit", async (event) => {
     const message = errorTranslations[cause.message] || cause.message;
     error.textContent = message;
     error.hidden = false;
-    kiri.hidden = !local || stage !== "checking";
+    kiri.hidden = document.documentElement.dataset.platform === "darwin" || !local || stage !== "checking";
     error.focus();
   } finally {
     choices.disabled = false;

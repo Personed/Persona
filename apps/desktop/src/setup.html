@@ -27,7 +27,7 @@
         <fieldset id="local" class="choice-list">
           <legend>Ambiente local</legend>
           <label class="choice-card"><input name="runtime" type="radio" value="native" /><span class="choice-content"><strong>Execução direta</strong><span class="choice-description">Usa este computador diretamente, sem necessidade de Kiri.</span></span></label>
-          <label class="choice-card"><input name="runtime" type="radio" value="kiri" checked /><span class="choice-content"><strong>Executar com Kiri</strong><span class="choice-description">O Persona instala o Kiri quando necessário. Na primeira configuração, conclua o assistente do Kiri; o Windows pode pedir autorização do WSL2 e reinicialização.</span></span></label>
+          <label class="choice-card"><input name="runtime" type="radio" value="kiri" checked /><span class="choice-content"><strong>Executar com Kiri</strong><span class="choice-description" id="kiri-description">O Persona instala o Kiri quando necessário. Na primeira configuração, conclua o assistente do Kiri; o Windows pode pedir autorização do WSL2 e reinicialização.</span></span></label>
           <p class="detail-note">Cada Bot recebe automaticamente um contêiner isolado com desktop e navegador.</p>
         </fieldset>
         <section id="remote" class="setup-form" hidden>

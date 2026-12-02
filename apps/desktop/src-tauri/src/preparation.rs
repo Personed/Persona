@@ -1,5 +1,5 @@
 use crate::{process::OwnedProcess, setup::Setup};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::atomic::AtomicBool;
 use std::{
     io::{BufReader, Write},
@@ -312,7 +312,30 @@ fn run_worker(
         }
     }
     let script = crate::layout::base().join("prepare-docker.mjs");
-    let mut owned = match OwnedProcess::spawn(&script) {
+    #[cfg(target_os = "macos")]
+    let engine = {
+        let cancellation_seen = AtomicBool::new(false);
+        match crate::kiri::ensure_ready(
+            |phase, message| preparation.progress(&id, phase, message),
+            || {
+                if cancel.try_recv().is_ok() {
+                    cancellation_seen.store(true, Ordering::SeqCst);
+                }
+                cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst)
+            },
+        ) {
+            _ if cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst) => {
+                return cancelled(false);
+            }
+            Ok(engine) => engine,
+            Err(message) => return failure(message, false),
+        }
+    };
+    #[cfg(target_os = "macos")]
+    let spawned = OwnedProcess::spawn_configured(&script, |command| engine.configure(command));
+    #[cfg(not(target_os = "macos"))]
+    let spawned = OwnedProcess::spawn(&script);
+    let mut owned = match spawned {
         Ok(owned) => owned,
         Err(_) => return failure("Não foi possível iniciar o processo de preparação.", false),
     };

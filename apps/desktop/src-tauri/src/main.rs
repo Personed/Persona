@@ -184,7 +184,7 @@ fn run_supervisor(
         },
     );
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(windows)]
         if docker && maintenance::uses_kiri_profile().map_err(std::io::Error::other)? {
             crate::kiri::ensure_ready(
                 |phase, message| setup::progress(&app, phase, message),
@@ -200,6 +200,25 @@ fn run_supervisor(
         } else {
             "supervisor.mjs"
         });
+        #[cfg(target_os = "macos")]
+        let embedded = if docker && maintenance::uses_kiri_profile().map_err(std::io::Error::other)? {
+            Some(crate::kiri::ensure_ready(
+                |phase, message| setup::progress(&app, phase, message),
+                || state.stopping.load(Ordering::SeqCst),
+            ).map_err(|error| {
+                failure_message = error.clone();
+                std::io::Error::other(error)
+            })?)
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let mut owned = OwnedProcess::spawn_configured(&script, |command| {
+            if let Some(engine) = &embedded {
+                engine.configure(command);
+            }
+        })?;
+        #[cfg(not(target_os = "macos"))]
         let mut owned = OwnedProcess::spawn(&script)?;
         let child = &mut owned.child;
         let mut input = child.stdin.take().ok_or("missing private input")?;
@@ -338,7 +357,7 @@ fn run_supervisor(
                     let initial = Arc::new(AtomicBool::new(true));
                     let initial_navigation = initial.clone();
                     let navigation_state = state.clone();
-                    let smoke = std::env::args().any(|arg| arg == "--smoke-test");
+                    let smoke = setup::is_packaged_smoke();
                     let loaded_origin = origin.clone();
                     let window = tauri::WebviewWindowBuilder::from_config(&app, &config)?
                 .on_navigation(move |target| {
@@ -480,7 +499,7 @@ fn run_supervisor(
                     Ok(())
                 })();
                 if result.is_err() {
-                    if std::env::args().any(|arg| arg == "--smoke-test") {
+                    if setup::is_packaged_smoke() {
                         let error = result.as_ref().unwrap_err();
                         eprintln!("pilot smoke: native window bootstrap failed: {error}");
                     }
@@ -601,7 +620,7 @@ fn run_supervisor(
     }
     *state.shutdown.lock().unwrap() = Some(result.is_ok());
     if let Err(error) = &result
-        && std::env::args().any(|arg| arg == "--smoke-test")
+        && setup::is_packaged_smoke()
     {
         eprintln!("pilot smoke: startup result: {error}; status: {failure_message}");
     }

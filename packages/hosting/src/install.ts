@@ -186,7 +186,9 @@ export async function prepareWorkImages(
   }).catch(() => {
     signal?.throwIfAborted();
     throw new Error(
-      "Não foi possível conectar ao Kiri. Instale e inicie o Kiri e tente novamente.",
+      process.platform === "darwin" && process.env.PERSONA_EMBEDDED_KIRI
+        ? "Não foi possível conectar ao Kiri incluído no Persona. Reinicie o Persona e tente novamente."
+        : "Não foi possível conectar ao Kiri. Instale e inicie o Kiri e tente novamente.",
     );
   });
   if (JSON.parse(system) !== "linux")

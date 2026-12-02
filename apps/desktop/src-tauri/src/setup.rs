@@ -376,19 +376,27 @@ pub fn setup_cancel(
 #[tauri::command]
 pub fn setup_kiri(window: tauri::WebviewWindow) -> Result<(), String> {
     check(&window)?;
-    let url = Url::parse(if cfg!(target_os = "macos") {
-        "https://runkiri.com/download/"
-    } else {
-        "https://github.com/libracoder/kiri/releases"
-    })
-    .map_err(|_| "Link de instalação do Kiri inválido.")?;
-    crate::remote::open_external(url);
-    Ok(())
+    #[cfg(target_os = "macos")]
+    return Err("O motor isolado faz parte do instalador do Persona.".into());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let url = Url::parse("https://github.com/libracoder/kiri/releases")
+            .map_err(|_| "Link de instalação do Kiri inválido.")?;
+        crate::remote::open_external(url);
+        Ok(())
+    }
+}
+
+pub fn is_packaged_smoke() -> bool {
+    std::env::args().any(|arg| arg == "--smoke-test" || (cfg!(target_os = "macos") && arg == "--kiri-smoke-test"))
 }
 
 pub fn progress(app: &tauri::AppHandle, phase: &str, message: &str) {
-    if std::env::args().any(|arg| arg == "--smoke-test") {
+    if is_packaged_smoke() {
         eprintln!("pilot smoke: setup phase {phase}");
+        if phase == "diagnostic" && std::env::args().any(|arg| arg == "--kiri-smoke-test") {
+            eprintln!("pilot smoke: {message}");
+        }
     }
     if let Some(window) = app.get_webview_window("setup") {
         let value = serde_json::json!({"phase": phase, "message": message});
@@ -410,8 +418,9 @@ pub fn show_failure(app: &tauri::AppHandle, setup: &Setup, message: &str) {
 pub fn open(app: &tauri::AppHandle) -> tauri::Result<()> {
     let expected = url();
     let navigation = app.state::<Arc<Setup>>().inner().clone();
-    let auto_start =
-        std::env::args().any(|arg| arg == "--smoke-test" || arg == "--native-death-test");
+    let smoke_kiri = cfg!(target_os = "macos")
+        && std::env::args().any(|arg| arg == "--kiri-smoke-test");
+    let auto_start = is_packaged_smoke() || std::env::args().any(|arg| arg == "--native-death-test");
     let window =
         tauri::WebviewWindowBuilder::new(app, "setup", tauri::WebviewUrl::App("setup.html".into()))
             .title("Configurar Persona")
@@ -433,8 +442,12 @@ pub fn open(app: &tauri::AppHandle) -> tauri::Result<()> {
                 if auto_start && payload.event() == tauri::webview::PageLoadEvent::Finished {
                     eprintln!("pilot smoke: setup finished loading");
                     let _ = window.eval_with_callback(
-                        "(()=>{const runtime=document.querySelector('[name=runtime][value=native]'); const form=document.querySelector('#setup'); if (!runtime || !form || !window.personaSetup) return false; runtime.checked=true; form.requestSubmit(); return true})()",
-                        |value| eprintln!("pilot smoke: submitted native setup: {value}"),
+                        if smoke_kiri {
+                            "(()=>{const runtime=document.querySelector('[name=runtime][value=kiri]'); const form=document.querySelector('#setup'); if (!runtime || !form || !window.personaSetup) return false; runtime.checked=true; form.requestSubmit(); return true})()"
+                        } else {
+                            "(()=>{const runtime=document.querySelector('[name=runtime][value=native]'); const form=document.querySelector('#setup'); if (!runtime || !form || !window.personaSetup) return false; runtime.checked=true; form.requestSubmit(); return true})()"
+                        },
+                        |value| eprintln!("pilot smoke: submitted setup: {value}"),
                     );
                 }
             })

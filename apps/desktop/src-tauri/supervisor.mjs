@@ -78,6 +78,9 @@ input.on("line", async (line) => {
         ...session,
       });
   } catch (error) {
+    if (process.env.PERSONA_KIRI_SMOKE === "1") {
+      send({ type: "progress", phase: "diagnostic", message: [error?.message, error?.cause?.stderr?.slice(-1800)].filter(Boolean).join(": ") });
+    }
     const message =
       runtime !== "docker"
         ? undefined

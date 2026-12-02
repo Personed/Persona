@@ -125,6 +125,13 @@ if (result.error || result.status !== 0)
   throw result.error ?? new Error("Pilot installer build failed.");
 
 if (mac) {
+  const bundled = spawnSync(
+    "/bin/bash",
+    [join(base, "bundle-kiri-macos.sh"), join(base, "target", "release", "bundle", "macos", "Persona.app")],
+    { cwd: base, stdio: "inherit" },
+  );
+  if (bundled.error || bundled.status !== 0)
+    throw bundled.error ?? new Error("Embedded Kiri bundling failed.");
   await rm(stage, { recursive: true, force: true });
 } else {
   const executable = join(stage, "persona.exe");

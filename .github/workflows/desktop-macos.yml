@@ -2,7 +2,7 @@ name: macOS desktop preview
 
 on:
   push:
-    branches: [feat/persona-macos-sequoia]
+    branches: [feat/persona-macos-sequoia, fix/persona-macos-embedded-kiri]
   pull_request:
     paths:
       - .github/workflows/desktop-macos.yml
@@ -29,7 +29,7 @@ jobs:
           - runner: macos-15-intel
             arch: x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -42,7 +42,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: cargo +1.95.0 fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
-      - run: node --test apps/desktop/src-tauri/layout-macos.test.mjs
+      - run: node --test apps/desktop/src-tauri/{layout-macos,kiri-macos-package}.test.mjs
       - name: Bundle Persona for macOS 15
         env:
           PERSONA_SERVICE_BIN: ${{ runner.temp }}/persona
@@ -60,6 +60,6 @@ jobs:
         run: bash apps/desktop/src-tauri/verify-macos-dmg.sh
       - uses: actions/upload-artifact@v6
         with:
-          name: Persona-Sequoia-${{ matrix.arch }}
+          name: Persona-Sequoia-Embedded-Kiri-${{ matrix.arch }}
           path: apps/desktop/src-tauri/target/preview/*
           if-no-files-found: error

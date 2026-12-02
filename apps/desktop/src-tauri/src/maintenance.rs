@@ -229,6 +229,31 @@ pub fn uses_kiri_profile() -> Result<bool, String> {
     Ok(!directory.join("stack.json").exists())
 }
 
+#[cfg(target_os = "macos")]
+pub fn check_embedded_kiri_profile(socket: &std::path::Path) -> Result<(), String> {
+    let path = selected_docker_profile(&crate::layout::data())?.join("compose.json");
+    match std::fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("Não foi possível verificar o perfil Kiri anterior.".into()),
+        Ok(metadata) if metadata.is_file() && metadata.len() <= 1_048_576 => no_links(&path)?,
+        Ok(_) => return Err("Perfil Kiri anterior inválido.".into()),
+    }
+    let value: serde_json::Value = serde_json::from_reader(
+        std::fs::File::open(&path).map_err(|_| "Perfil Kiri anterior indisponível.")?,
+    ).map_err(|_| "Perfil Kiri anterior inválido.")?;
+    let same_engine = value["services"]["controller"]["volumes"].as_array().is_some_and(|volumes| {
+        volumes.iter().any(|mount| {
+            mount["target"] == "/var/run/docker.sock" &&
+            mount["source"].as_str().is_some_and(|source| std::path::Path::new(source) == socket)
+        })
+    });
+    if same_engine {
+        Ok(())
+    } else {
+        Err("Este perfil foi criado com outro motor Kiri. Seus dados foram preservados; migre o perfil antes de trocar de motor.".into())
+    }
+}
+
 pub fn validated_docker_profile() -> Result<std::path::PathBuf, String> {
     let base = crate::layout::base();
     let expected = if base.join("installer.json").is_file() {
