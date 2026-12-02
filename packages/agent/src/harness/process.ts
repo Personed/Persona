@@ -69,7 +69,7 @@ export class WorkProcess implements EngineProcess {
     });
     this.input.on("error", () => {});
     this.child.stdin?.on("error", () => {});
-    this.child.stderr?.resume();
+    this.child.stderr?.on("data", (chunk) => console.error("[probe: worker bridge stderr]", String(chunk).slice(0, 1500)));
     const lines = createInterface({
       input: this.child.stdout,
       crlfDelay: Infinity,

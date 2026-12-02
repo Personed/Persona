@@ -29,6 +29,7 @@ const request = (url.protocol === "https:" ? httpsRequest : httpRequest)({
 });
 request.on("connect", (response, socket, head) => {
   if (response.statusCode !== 200) {
+    console.error("[probe: bridge response]", response.statusCode);
     socket.destroy();
     process.exitCode = 1;
     return;
@@ -43,7 +44,8 @@ request.on("connect", (response, socket, head) => {
   socket.once("close", () => process.stdin.destroy());
   process.stdin.on("end", () => socket.end());
 });
-request.on("error", () => {
+request.on("error", (error) => {
+  console.error("[probe: bridge request]", error);
   process.exitCode = 1;
 });
 request.end();

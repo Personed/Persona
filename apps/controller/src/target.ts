@@ -56,11 +56,12 @@ export class ControlTarget {
       program,
       botId ? args : [...args, "serve", "--token", token ?? ""],
       {
-        stdio: ["pipe", "pipe", "ignore"],
+        stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       },
     );
     this.processes.add(child);
+    child.stderr?.on("data", (chunk) => console.error("[probe: exec stderr]", String(chunk).slice(0, 1500)));
     child.once("spawn", () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length) child.stdin.write(head);
@@ -71,7 +72,8 @@ export class ControlTarget {
       this.processes.delete(child);
       socket.destroy();
     });
-    child.once("exit", () => {
+    child.once("exit", (code, signal) => {
+      console.error("[probe: child exit]", botId ? "worker" : "daemon", code, signal);
       this.processes.delete(child);
       socket.end();
     });
