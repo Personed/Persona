@@ -102,7 +102,8 @@ const config = mac
     }
   : JSON.parse(await readFile(join(base, "tauri.installer.conf.json"), "utf8"));
 config.bundle.resources = { [`${stage}/`]: "./" };
-await mkdir(join(base, "target"), { recursive: true });
+// Tauri checks frontendDist before Cargo runs build.rs to populate it.
+await mkdir(join(base, "target", "setup-assets"), { recursive: true });
 const configPath = join(base, "target", "installer-config.json");
 await writeFile(configPath, JSON.stringify(config));
 const result = spawnSync(
