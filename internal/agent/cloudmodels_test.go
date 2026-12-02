@@ -34,8 +34,25 @@ func TestCloudModelsOpenRouterCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(providers) < 30 {
+	if len(providers) != 43 {
 		t.Fatalf("providers = %d", len(providers))
+	}
+	byID := map[string]Provider{}
+	for _, provider := range providers {
+		byID[provider.ID] = provider
+	}
+	for _, id := range []string{"amazon-bedrock", "google-vertex", "radius", "typesafe"} {
+		if _, ok := byID[id]; !ok {
+			t.Fatalf("%s missing", id)
+		}
+	}
+	if byID["anthropic"].Name != "Anthropic" {
+		t.Fatalf("anthropic provider = %+v", byID["anthropic"])
+	}
+	for _, id := range []string{"bearer-token", "api-key"} {
+		if _, ok := byID[id]; ok {
+			t.Fatalf("pseudo-provider %s present", id)
+		}
 	}
 }
 
