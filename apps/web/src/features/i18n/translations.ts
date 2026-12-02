@@ -353,6 +353,8 @@ export const translations: Record<Language, Record<string, string>> = {
       "O serviço está sendo preparado. A primeira configuração pode levar alguns minutos.",
     "这是一个隔离的空桌面。Bot 打开的窗口会显示在这里。":
       "Esta é uma área de trabalho isolada e vazia. As janelas abertas pelo Bot aparecem aqui.",
+    "这是此电脑的真实桌面。Bot 打开的窗口会显示在这里。":
+      "Esta é a área de trabalho real deste computador. As janelas abertas pelo Bot aparecem aqui.",
     "此视图显示 Bot 的当前页面。空白表示 Bot 还没有打开页面。":
       "Esta visualização mostra a página atual do Bot. Se estiver em branco, o Bot ainda não abriu uma página.",
     启用: "Ativar",
@@ -1002,6 +1004,8 @@ export const translations: Record<Language, Record<string, string>> = {
       "When enabled, screenshots and text are sent to chosen service.",
     "当前服务未配置凭据存储。":
       "Current service has no credentials storage configured.",
+    "这是此电脑的真实桌面。Bot 打开的窗口会显示在这里。":
+      "This is this computer's real desktop. Windows opened by the Bot appear here.",
   },
   "zh-CN": {},
 };

@@ -57,6 +57,7 @@ export function ComputerWorkspace({
             takeoverId={takeoverId}
             botId={bot.id}
             service={service}
+            direct={status.kind === "process"}
             expanded={expanded}
             onExpand={onExpand}
             onSettings={onSettings}
