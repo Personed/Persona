@@ -112,6 +112,7 @@ pub fn run(archive: &PathBuf) -> Result<(), String> {
     for key in [
         "SystemRoot",
         "LOCALAPPDATA",
+        "HOME",
         "WINDIR",
         "SystemDrive",
         "PATH",

@@ -60,3 +60,19 @@ Tauri está fixado em `3.0.0-alpha.6`. O suporte de build do instalador é Windo
 Linux/macOS e migração de um perfil real exigem aceitação própria. Kiri real
 deve ser testado em um ambiente isolado autorizado. A comunicação HTTP loopback
 não promete proteção contra outro processo local hostil.
+
+## Prévia para macOS 15 Sequoia
+
+O workflow `macOS desktop preview` gera DMGs separados para Apple silicon
+(`arm64`) e Intel (`x86_64`). Ele verifica os recursos da aplicação, a
+arquitetura, a assinatura ad hoc, um primeiro início local sem isolamento
+em um usuário descartável e a integridade da imagem. A prévia não é notarizada.
+
+Instale e abra o [Kiri oficial](https://runkiri.com/download/) antes de
+selecionar o ambiente isolado no Persona. O Persona usa o socket dedicado do
+Kiri, sem depender de mudar o contexto padrão do Docker ou de vincular
+`/var/run/docker.sock` no Mac. O Kiri usa uma VM Linux compartilhada nessa
+plataforma. O modo isolado real e o ciclo de vida no Kiri precisam passar em
+um Mac com virtualização disponível; o smoke do DMG não prova isso.
+A manutenção gráfica com backup/restauração e o controle nativo com
+permissões do macOS não fazem parte da aceitação desta prévia.

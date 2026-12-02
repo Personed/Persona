@@ -193,17 +193,14 @@ fn validate_docker_profile_paths(
 pub fn validated_profile() -> Result<std::path::PathBuf, String> {
     let base = crate::layout::base();
     let expected = if base.join("installer.json").is_file() {
-        std::path::PathBuf::from(
-            std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA indisponível.")?,
-        )
-        .join("app.persona.desktop")
+        crate::layout::installed_data()?
     } else {
         base.join("target/test-data")
     };
     validate_profile_paths(&base, &crate::layout::data(), &expected)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn uses_kiri_profile() -> Result<bool, String> {
     let directory = selected_docker_profile(&crate::layout::data())?;
     let engine = directory.join("container-engine");
@@ -235,10 +232,7 @@ pub fn uses_kiri_profile() -> Result<bool, String> {
 pub fn validated_docker_profile() -> Result<std::path::PathBuf, String> {
     let base = crate::layout::base();
     let expected = if base.join("installer.json").is_file() {
-        std::path::PathBuf::from(
-            std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA indisponível.")?,
-        )
-        .join("app.persona.desktop")
+        crate::layout::installed_data()?
     } else {
         base.join("target/test-data")
     };

@@ -14,6 +14,9 @@ mod desktop;
 mod import_backup;
 #[cfg(windows)]
 mod kiri;
+#[cfg(target_os = "macos")]
+#[path = "kiri_macos.rs"]
+mod kiri;
 mod layout;
 mod maintenance;
 mod maintenance_smoke;
@@ -142,7 +145,9 @@ fn run_supervisor(
     state.persistent.store(persistent, Ordering::SeqCst);
     state.docker.store(docker, Ordering::SeqCst);
     state.maintenance_supported.store(
-        persistent && matches!(local_runtime.as_str(), "native" | "docker"),
+        persistent
+            && !cfg!(target_os = "macos")
+            && matches!(local_runtime.as_str(), "native" | "docker"),
         Ordering::SeqCst,
     );
     if !remote && let Some(window) = app.get_webview_window("setup") {
@@ -179,13 +184,16 @@ fn run_supervisor(
         },
     );
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if docker && maintenance::uses_kiri_profile().map_err(std::io::Error::other)? {
             crate::kiri::ensure_ready(
                 |phase, message| setup::progress(&app, phase, message),
                 || state.stopping.load(Ordering::SeqCst),
             )
-            .map_err(std::io::Error::other)?;
+            .map_err(|error| {
+                failure_message = error.clone();
+                std::io::Error::other(error)
+            })?;
         }
         let script = layout::base().join(if remote {
             "remote-probe.mjs"

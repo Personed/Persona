@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,7 +8,9 @@ export const installed = existsSync(
 );
 export const dataDirectory = installed
   ? join(
-      process.env.LOCALAPPDATA ??
+      (process.platform === "darwin"
+        ? join(homedir(), "Library", "Application Support")
+        : process.env.LOCALAPPDATA) ??
         (() => {
           throw new Error("LOCALAPPDATA unavailable");
         })(),

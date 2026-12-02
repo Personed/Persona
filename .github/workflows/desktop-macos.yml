@@ -1,0 +1,63 @@
+name: macOS desktop preview
+
+on:
+  push:
+    branches: [feat/persona-macos-sequoia]
+  pull_request:
+    paths:
+      - .github/workflows/desktop-macos.yml
+      - apps/desktop/**
+      - apps/web/**
+      - packages/**
+      - pnpm-lock.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: cargo +1.95.0 fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
+      - run: node --test apps/desktop/src-tauri/layout-macos.test.mjs
+      - name: Bundle Persona for macOS 15
+        env:
+          PERSONA_SERVICE_BIN: ${{ runner.temp }}/persona
+          RUSTUP_TOOLCHAIN: "1.95.0"
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          go build -o "$PERSONA_SERVICE_BIN" ./cmd/persona
+          pnpm --filter @persona/desktop dist
+      - name: Verify the packaged app and its disk image
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        run: bash apps/desktop/src-tauri/verify-macos-dmg.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Persona-Sequoia-${{ matrix.arch }}
+          path: apps/desktop/src-tauri/target/preview/*
+          if-no-files-found: error

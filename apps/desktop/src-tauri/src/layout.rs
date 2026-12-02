@@ -36,28 +36,47 @@ fn executable_directory() -> Option<PathBuf> {
 
 /// Separates immutable bundled resources from writable pilot data.
 pub fn configure() -> Result<(), String> {
-    let resource_dir = executable_directory().ok_or("Pilot executable directory unavailable")?;
-    let executable_dir = executable_directory().unwrap_or_else(|| resource_dir.clone());
+    let executable_dir = executable_directory().ok_or("Pilot executable directory unavailable")?;
+    let resource_dir = if cfg!(target_os = "macos") {
+        executable_dir.join("../Resources")
+    } else {
+        executable_dir.clone()
+    };
     let portable = executable_dir.join("portable-test.json").is_file();
     let installed = resource_dir.join("installer.json").is_file()
         && resource_dir.join("runtime/server.mjs").is_file();
     let resources = if portable {
         executable_dir
     } else if installed {
-        resource_dir
+        if cfg!(target_os = "macos") {
+            resource_dir
+                .canonicalize()
+                .map_err(|error| error.to_string())?
+        } else {
+            resource_dir
+        }
     } else {
         development_base()
     };
     let data = if portable {
         resources.join("target/test-data")
     } else if installed {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA unavailable")?)
-            .join("app.persona.desktop")
+        installed_data()?
     } else {
         development_data()
     };
     *storage().write().unwrap() = Layout { resources, data };
     Ok(())
+}
+
+pub fn installed_data() -> Result<PathBuf, String> {
+    let root = if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME").ok_or("HOME unavailable")?)
+            .join("Library/Application Support")
+    } else {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA unavailable")?)
+    };
+    Ok(root.join("app.persona.desktop"))
 }
 
 pub fn base() -> PathBuf {
@@ -70,8 +89,9 @@ pub fn data() -> PathBuf {
 
 pub fn node() -> PathBuf {
     let base = base();
-    if base.join("node.exe").is_file() {
-        base.join("node.exe")
+    let name = if cfg!(windows) { "node.exe" } else { "node" };
+    if base.join(name).is_file() {
+        base.join(name)
     } else {
         PathBuf::from("node")
     }

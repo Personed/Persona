@@ -28,10 +28,15 @@ impl OwnedProcess {
             "WINDIR",
             "SystemDrive",
             "LOCALAPPDATA",
+            "HOME",
         ] {
             if let Some(value) = std::env::var_os(key) {
                 command.env(key, value);
             }
+        }
+        #[cfg(target_os = "macos")]
+        for key in ["DOCKER_HOST", "DOCKER_CONTEXT", "KIRI_SOCKET"] {
+            command.env_remove(key);
         }
         #[cfg(unix)]
         {

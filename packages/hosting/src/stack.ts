@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -333,9 +334,11 @@ export class LocalStack {
             {
               type: "bind",
               source:
-                this.engine === "kiri" && process.platform !== "win32"
-                  ? "/run/kiri/docker.sock"
-                  : "/var/run/docker.sock",
+                this.engine !== "kiri" || process.platform === "win32"
+                  ? "/var/run/docker.sock"
+                  : process.platform === "darwin"
+                    ? join(homedir(), ".kiri", "run", "docker.sock")
+                    : "/run/kiri/docker.sock",
               target: "/var/run/docker.sock",
             },
           ],

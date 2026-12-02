@@ -14,11 +14,14 @@ import { fileURLToPath } from "node:url";
 import { buildPilotBundle } from "./build-pilot-bundle.mjs";
 import { buildRuntime } from "./build-runtime.mjs";
 
+const mac = process.platform === "darwin";
 if (
-  process.platform !== "win32" ||
+  !(mac || process.platform === "win32") ||
   Number(process.versions.node.split(".")[0]) < 24
 )
-  throw new Error("The pilot installer requires Windows and Node >=24.");
+  throw new Error("The installer requires Windows or macOS and Node >=24.");
+const binaryName = mac ? "persona" : "persona.exe";
+const nodeName = mac ? "node" : "node.exe";
 const base = fileURLToPath(new URL("./", import.meta.url));
 // NSIS cannot open deep dependency paths beneath a long checkout path.
 // Legacy pnpm deploy also breaks when the stage and checkout are on different drives.
@@ -30,7 +33,7 @@ await buildRuntime(join(stage, "runtime"));
 const serviceBin = process.env.PERSONA_SERVICE_BIN;
 if (!serviceBin)
   throw new Error("PERSONA_SERVICE_BIN must point at the built persona binary");
-await cp(serviceBin, join(stage, "runtime", "persona.exe"));
+await cp(serviceBin, join(stage, "runtime", binaryName));
 await cp(
   join(base, "..", "..", "..", "contracts", "api"),
   join(stage, "runtime", "contracts", "api"),
@@ -38,7 +41,7 @@ await cp(
 );
 for (const entry of [
   "runtime/release.json",
-  "runtime/persona.exe",
+  `runtime/${binaryName}`,
   "runtime/contracts/api/procedures.json",
   "runtime/node_modules/@persona/hosting/src/stack.ts",
   "runtime/node_modules/@persona/hosting/src/install.ts",
@@ -47,7 +50,7 @@ for (const entry of [
   "runtime/work/packages/agent/src/harness/worker.mjs",
 ])
   await access(join(stage, entry));
-await cp(process.execPath, join(stage, "node.exe"));
+await cp(process.execPath, join(stage, nodeName));
 for (const entry of [
   "layout.mjs",
   "supervisor.mjs",
@@ -88,9 +91,16 @@ await writeFile(
 const cli = fileURLToPath(
   new URL("../../../node_modules/@tauri-apps/cli/tauri.js", import.meta.url),
 );
-const config = JSON.parse(
-  await readFile(join(base, "tauri.installer.conf.json"), "utf8"),
-);
+const config = mac
+  ? {
+      bundle: {
+        active: true,
+        targets: ["app"],
+        icon: ["icons/128x128@2x.png"],
+        macOS: { minimumSystemVersion: "15.0", signingIdentity: "-" },
+      },
+    }
+  : JSON.parse(await readFile(join(base, "tauri.installer.conf.json"), "utf8"));
 config.bundle.resources = { [`${stage}/`]: "./" };
 await mkdir(join(base, "target"), { recursive: true });
 const configPath = join(base, "target", "installer-config.json");
@@ -101,7 +111,7 @@ const result = spawnSync(
     cli,
     "build",
     "--bundles",
-    "nsis",
+    mac ? "app" : "nsis",
     "--config",
     configPath,
     "--",
@@ -113,30 +123,36 @@ const result = spawnSync(
 if (result.error || result.status !== 0)
   throw result.error ?? new Error("Pilot installer build failed.");
 
-const executable = join(stage, "persona.exe");
-const appData = await mkdtemp(join(base, "target", "installer-smoke-data-"));
-await cp(join(base, "target", "release", "persona.exe"), executable);
-const env = Object.fromEntries(
-  ["PATH", "SystemRoot", "WINDIR", "SystemDrive"]
-    .filter((key) => process.env[key])
-    .map((key) => [key, process.env[key]]),
-);
-env.LOCALAPPDATA = appData;
-const smoke = spawnSync(executable, ["--smoke-test"], {
-  cwd: stage,
-  env,
-  stdio: "inherit",
-  timeout: 120_000,
-  windowsHide: true,
-});
-if (smoke.error || smoke.status !== 0)
-  throw (
-    smoke.error ??
-    new Error(`Installed-resource smoke failed; retain evidence at ${appData}.`)
+if (mac) {
+  await rm(stage, { recursive: true, force: true });
+} else {
+  const executable = join(stage, "persona.exe");
+  const appData = await mkdtemp(join(base, "target", "installer-smoke-data-"));
+  await cp(join(base, "target", "release", "persona.exe"), executable);
+  const env = Object.fromEntries(
+    ["PATH", "SystemRoot", "WINDIR", "SystemDrive"]
+      .filter((key) => process.env[key])
+      .map((key) => [key, process.env[key]]),
   );
-await rm(executable, { force: true });
-await rm(appData, { recursive: true, force: true });
-await rm(stage, { recursive: true, force: true });
-console.log(
-  "Installed-resource lifecycle smoke passed with isolated LocalAppData.",
-);
+  env.LOCALAPPDATA = appData;
+  const smoke = spawnSync(executable, ["--smoke-test"], {
+    cwd: stage,
+    env,
+    stdio: "inherit",
+    timeout: 120_000,
+    windowsHide: true,
+  });
+  if (smoke.error || smoke.status !== 0)
+    throw (
+      smoke.error ??
+      new Error(
+        `Installed-resource smoke failed; retain evidence at ${appData}.`,
+      )
+    );
+  await rm(executable, { force: true });
+  await rm(appData, { recursive: true, force: true });
+  await rm(stage, { recursive: true, force: true });
+  console.log(
+    "Installed-resource lifecycle smoke passed with isolated LocalAppData.",
+  );
+}

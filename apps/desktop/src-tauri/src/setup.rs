@@ -376,8 +376,12 @@ pub fn setup_cancel(
 #[tauri::command]
 pub fn setup_kiri(window: tauri::WebviewWindow) -> Result<(), String> {
     check(&window)?;
-    let url = Url::parse("https://github.com/libracoder/kiri/releases")
-        .map_err(|_| "Link de instalação do Kiri inválido.")?;
+    let url = Url::parse(if cfg!(target_os = "macos") {
+        "https://runkiri.com/download/"
+    } else {
+        "https://github.com/libracoder/kiri/releases"
+    })
+    .map_err(|_| "Link de instalação do Kiri inválido.")?;
     crate::remote::open_external(url);
     Ok(())
 }

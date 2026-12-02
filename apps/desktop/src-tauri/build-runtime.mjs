@@ -186,6 +186,8 @@ export async function buildRuntime(runtime) {
       },
     }),
   );
+  // macOS uses the separately installed or verified on-demand Cua driver.
+  if (process.platform !== "win32") return;
   const driver = join(
     runtime,
     "node_modules/@persona/agent/src/harness/cua-driver",
