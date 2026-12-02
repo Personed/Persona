@@ -364,6 +364,9 @@ fn run_supervisor(
                     }
                 })
                 .build()?;
+                    if smoke {
+                        eprintln!("pilot smoke: native window built");
+                    }
                     if state.stopping.load(Ordering::SeqCst) {
                         return Err("bootstrap cancelled".into());
                     }
@@ -399,6 +402,9 @@ fn run_supervisor(
                                 .same_site(SameSite::Strict)
                                 .build(),
                         )?;
+                        if smoke {
+                            eprintln!("pilot smoke: native cookie write queued");
+                        }
                         // set_cookie queues a runtime action; read back off the UI thread before navigation.
                         let deadline = Instant::now() + Duration::from_secs(10);
                         loop {
@@ -470,6 +476,10 @@ fn run_supervisor(
                     Ok(())
                 })();
                 if result.is_err() {
+                    if std::env::args().any(|arg| arg == "--smoke-test") {
+                        let error = result.as_ref().unwrap_err();
+                        eprintln!("pilot smoke: native window bootstrap failed: {error}");
+                    }
                     desktop.clear(label);
                 }
                 worker_done.store(true, Ordering::SeqCst);

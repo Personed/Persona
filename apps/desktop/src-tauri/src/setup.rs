@@ -387,6 +387,9 @@ pub fn setup_kiri(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 
 pub fn progress(app: &tauri::AppHandle, phase: &str, message: &str) {
+    if std::env::args().any(|arg| arg == "--smoke-test") {
+        eprintln!("pilot smoke: setup phase {phase}");
+    }
     if let Some(window) = app.get_webview_window("setup") {
         let value = serde_json::json!({"phase": phase, "message": message});
         let _ = window.eval(format!(
@@ -421,11 +424,18 @@ pub fn open(app: &tauri::AppHandle) -> tauri::Result<()> {
                 if !allowed {
                     navigation.navigation_blocked.fetch_add(1, Ordering::SeqCst);
                 }
+                if auto_start {
+                    eprintln!("pilot smoke: setup navigation {} allowed={allowed}", target.scheme());
+                }
                 allowed
             })
             .on_page_load(move |window, payload| {
                 if auto_start && payload.event() == tauri::webview::PageLoadEvent::Finished {
-                    let _ = window.eval("document.querySelector('[name=runtime][value=native]').checked=true; document.querySelector('#setup').requestSubmit()");
+                    eprintln!("pilot smoke: setup finished loading");
+                    let _ = window.eval_with_callback(
+                        "(()=>{const runtime=document.querySelector('[name=runtime][value=native]'); const form=document.querySelector('#setup'); if (!runtime || !form || !window.personaSetup) return false; runtime.checked=true; form.requestSubmit(); return true})()",
+                        |value| eprintln!("pilot smoke: submitted native setup: {value}"),
+                    );
                 }
             })
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)

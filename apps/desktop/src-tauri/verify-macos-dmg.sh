@@ -16,12 +16,22 @@ mkdir -p "$work/home" target/preview
 # Run directly from the same app bundle shipped in the DMG, with a disposable
 # home. The existing smoke selects direct mode; hosted runners do not prove Kiri.
 env HOME="$work/home" python3 - "$app/Contents/MacOS/persona" <<'PY'
-import subprocess, sys
-result = subprocess.run([sys.argv[1], "--smoke-test"], text=True, capture_output=True, timeout=120)
-print(result.stdout)
-print(result.stderr, file=sys.stderr)
-result.check_returncode()
-assert "loopback navigation finished after native cookie verification" in result.stdout
+import os, signal, subprocess, sys, tempfile
+with tempfile.TemporaryFile(mode="w+") as log:
+    with subprocess.Popen([sys.argv[1], "--smoke-test"],
+                          stdout=log, stderr=subprocess.STDOUT,
+                          start_new_session=True) as process:
+        try:
+            status = process.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            status = 124
+    log.seek(0)
+    output = log.read()
+print(output, flush=True)
+assert status == 0, f"Persona startup exited with {status}"
+assert "loopback navigation finished after native cookie verification" in output
 PY
 ditto "$app" "$work/Persona.app"
 ln -s /Applications "$work/Applications"
