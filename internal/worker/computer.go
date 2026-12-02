@@ -424,6 +424,14 @@ func browserProfile(config *MCPConfig) string {
 	return settings.Profile
 }
 
+// browserProfileExecutable confirms the process image is a Chromium-family
+// browser before profile argument matching can authorize process cleanup.
+func browserProfileExecutable(executable string) bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(executable, "\\", "/")))
+	base = strings.TrimSuffix(base, ".exe")
+	return strings.HasPrefix(base, "chrome") || strings.HasPrefix(base, "chromium") || strings.HasPrefix(base, "headless_shell")
+}
+
 // browserProfileCommand reports whether argv belongs to the browser using
 // profile, and whether it is a helper rather than the browser's root process.
 func browserProfileCommand(argv []string, profile string) (match, helper bool) {

@@ -997,6 +997,19 @@ func TestStaleBrowserLockTarget(t *testing.T) {
 	}
 }
 
+func TestBrowserProfileExecutable(t *testing.T) {
+	for _, executable := range []string{"/opt/google/chrome/chrome", "/usr/bin/chromium", "/browsers/headless_shell", `C:\chrome\chrome.exe`} {
+		if !browserProfileExecutable(executable) {
+			t.Fatalf("%s rejected", executable)
+		}
+	}
+	for _, executable := range []string{"/usr/bin/python3", "/tmp/not-chromium-browserd"} {
+		if browserProfileExecutable(executable) {
+			t.Fatalf("%s accepted", executable)
+		}
+	}
+}
+
 func TestBrowserProfileCommand(t *testing.T) {
 	match, helper := browserProfileCommand([]string{"chromium", "--type=zygote", "--user-data-dir=/profile"}, "/profile")
 	if !match || !helper {

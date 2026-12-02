@@ -140,6 +140,10 @@ func browserProfileProcesses(profile string) (roots, all []int) {
 		if !ok || int(stat.Uid) != os.Getuid() {
 			continue
 		}
+		executable, err := os.Readlink(proc + "/exe")
+		if err != nil || !browserProfileExecutable(executable) {
+			continue
+		}
 		data, err := os.ReadFile(proc + "/cmdline")
 		if err != nil {
 			continue
