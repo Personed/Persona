@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -126,6 +128,58 @@ func (r *Runtime) Native() bool { return r.native }
 func (r *Runtime) ms() int64 { return r.now().UnixMilli() }
 
 // workspaceGitCommit records the exact workspace revision when it is a Git checkout.
+// recordTestReports stores small common test-report files produced in the workspace.
+func recordTestReports(recorder *evidence.Recording, root string) {
+	if recorder == nil || root == "" {
+		return
+	}
+	reports := 0
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || reports >= 8 {
+			return filepath.SkipAll
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if name == ".git" || name == "node_modules" || name == "target" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		lower := strings.ToLower(name)
+		report := strings.HasPrefix(lower, "junit") && strings.HasSuffix(lower, ".xml") ||
+			name == "report.xml" || name == "coverage-final.json" || name == "lcov.info"
+		if !report {
+			return nil
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			relative = name
+		}
+		mime := "application/xml"
+		if strings.HasSuffix(lower, ".json") {
+			mime = "application/json"
+		} else if name == "lcov.info" {
+			mime = "text/plain"
+		}
+		source, _ := json.Marshal(map[string]any{"workspacePath": filepath.ToSlash(relative)})
+		if recorder.Artifact(evidence.ArtifactMeta{Kind: "test-report", Name: strings.ReplaceAll(filepath.ToSlash(relative), "/", "-"), MimeType: mime, Source: source}, data) == nil {
+			reports++
+		}
+		return nil
+	})
+}
+
 func workspaceGitCommit(ctx context.Context, dir string) string {
 	if dir == "" {
 		return ""
@@ -797,6 +851,7 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 						status = "cancelled"
 					}
 				}
+				recordTestReports(recorder, options.WorkDir)
 				if err := recorder.Finish(status, nil, failure); err == nil && r.evidenceDone != nil {
 					_ = r.evidenceDone(context.WithoutCancel(ctx), bot, task, recorder.Dir())
 				}
