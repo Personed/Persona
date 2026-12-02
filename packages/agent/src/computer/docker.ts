@@ -171,7 +171,9 @@ export class DockerComputer {
         windowsHide: true,
       });
       return result.stdout.trim();
-    } catch {
+    } catch (error) {
+      const failure = error as { code?: string; stderr?: string };
+      console.error("[probe: engine]", argv.slice(0, 2), failure.code, failure.stderr?.slice(-1200));
       throw new Error(
         "Requisição de controle do computador não concluída. Verifique o Kiri, as chaves de host SSH e as permissões.",
       );

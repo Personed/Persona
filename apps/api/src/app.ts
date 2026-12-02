@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { MAX_FILE_BYTES } from "@persona/agent/attachments";
 import type { Bots } from "@persona/agent/bots";
@@ -37,6 +38,7 @@ export function createApp(
       mcp,
       mcpCallback,
     ),
+    { interceptors: [onError((error) => console.error("[probe: rpc]", error))] },
   );
   app.use(
     "/rpc/files/upload",

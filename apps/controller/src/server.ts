@@ -58,7 +58,8 @@ export function controlServer(
       ) {
         response.end(JSON.stringify(await item.value.change(item.action)));
       } else response.writeHead(404).end("{}");
-    } catch {
+    } catch (error) {
+      console.error("[probe: controller request]", error);
       response
         .writeHead(503)
         .end(JSON.stringify({ error: "电脑准备未完成。请重试。" }));
@@ -87,7 +88,8 @@ export function controlServer(
         typeof token === "string" ? token : undefined,
         item.action === "process" ? botId : undefined,
       );
-    } catch {
+    } catch (error) {
+      console.error("[probe: controller connect]", error);
       socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
     }
   });

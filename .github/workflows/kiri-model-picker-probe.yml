@@ -77,4 +77,7 @@ jobs:
         if: failure()
         run: |
           kiri ps --all --filter name=persona --format '{{.Names}} {{.Image}} {{.Status}}' || true
+          for id in $(kiri ps -aq --filter ancestor=persona-service:0.1.0); do
+            kiri logs --tail 150 "$id" 2>&1 | grep -A 12 '\[probe:' || true
+          done
           sudo journalctl -u kiri -n 140 --no-pager | grep -Ei 'error|failed|denied' | tail -25 || true
