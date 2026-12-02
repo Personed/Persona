@@ -57,6 +57,7 @@ while (!closing) {
   await delay(100);
 }
 if (!closing) {
+  start("/usr/libexec/at-spi-bus-launcher", ["--launch-immediately"]);
   start("openbox", []);
   start("pcmanfm", ["--desktop"]);
 }
