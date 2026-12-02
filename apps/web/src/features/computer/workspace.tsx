@@ -41,6 +41,7 @@ export function ComputerWorkspace({
   );
   const item = state?.[service];
   const label = serviceLabels[service];
+  const enableLabel = service === "browser" ? t("启用浏览器") : t("启用桌面");
   return (
     <section
       className="computer-workspace"
@@ -85,6 +86,9 @@ export function ComputerWorkspace({
               </>
             )}
             {item?.error && <p>{item.error}</p>}
+            {item?.enabled && !item.available && !item.error && (
+              <p>{t("服务正在准备。首次配置可能需要几分钟。")}</p>
+            )}
             {error && (
               <p role="alert" className="alert">
                 {error}
@@ -119,7 +123,7 @@ export function ComputerWorkspace({
                     ? service === "browser"
                       ? t("安装并连接浏览器")
                       : t("重新检查桌面")
-                    : `${t("启用")}${label}`}
+                    : enableLabel}
                 </Button>
               )
             )}

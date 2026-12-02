@@ -72,12 +72,16 @@ func publishExecutionEvidence(ctx context.Context, files *delivery.Service, botI
 			"contentHash": "",
 		})
 		if artifact != nil {
-			source, err = json.Marshal(map[string]any{
+			provenance := map[string]any{
 				"evidence":    manifest.ExecutionID,
 				"kind":        artifact.Kind,
 				"contentHash": artifact.SHA256,
 				"callId":      artifact.CallID,
-			})
+			}
+			if artifact.CreatedUnixMs != 0 {
+				provenance["capturedAt"] = time.UnixMilli(artifact.CreatedUnixMs).UTC().Format("2006-01-02T15:04:05.000Z")
+			}
+			source, err = json.Marshal(provenance)
 		}
 		if err != nil {
 			return err
@@ -131,9 +135,9 @@ func publishExecutionEvidence(ctx context.Context, files *delivery.Service, botI
 			}
 		}
 	}
-	text := fmt.Sprintf("Execution evidence ready: %s; %d artifacts recorded.", manifest.Status, len(manifest.Artifacts))
+	text := fmt.Sprintf("Evidência de execução pronta: %s; %d artefatos registrados.", manifest.Status, len(manifest.Artifacts))
 	if skipped > 0 {
-		text += fmt.Sprintf(" %d large or unreadable artifacts remain only in the evidence archive.", skipped)
+		text += fmt.Sprintf(" %d artefatos grandes ou ilegíveis permanecem apenas no arquivo de evidências.", skipped)
 	}
 	return files.Deliver(ctx, tools.Call{BotID: botID, TaskID: taskID, CallID: "evidence:" + manifest.ExecutionID, Name: "execution_evidence"},
 		delivery.Message{Notice: &delivery.Notice{Text: text}, Attachments: attachments})

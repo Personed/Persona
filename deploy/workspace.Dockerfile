@@ -25,7 +25,7 @@ RUN npm install --prefix /opt/persona --omit=dev --no-audit --no-fund @modelcont
 FROM ${WORK_IMAGE}
 ARG TARGETARCH
 ARG CUA_VERSION=0.37.0
-RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates coreutils curl git python3 xvfb x11-utils dbus dbus-x11 openbox pcmanfm xterm chromium at-spi2-core libxi6 libxtst6 libxrandr2 libgtk-3-0 libnss3 libgbm1 libasound2 fonts-noto-cjk fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/* && groupmod --new-name persona node && usermod --login persona --home /home/persona --move-home node
+RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates coreutils curl git python3 xvfb x11-utils dbus dbus-x11 openbox pcmanfm xcompmgr xterm chromium at-spi2-core libxi6 libxtst6 libxrandr2 libgtk-3-0 libnss3 libgbm1 libasound2 fonts-noto-cjk fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/* && groupmod --new-name persona node && usermod --login persona --home /home/persona --move-home node
 COPY --from=daemon --chmod=0755 /build/pi-env /usr/local/bin/pi-env
 COPY --from=persona --chmod=0755 /out/persona /usr/local/bin/persona
 COPY --from=evidence --chmod=0755 /evidence/target/release/persona-evidence /usr/local/bin/persona-evidence

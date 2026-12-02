@@ -64,6 +64,8 @@ pub struct ArtifactRecord {
     pub path: String,
     #[serde(rename = "callId", default)]
     pub call_id: String,
+    #[serde(rename = "createdUnixMs", default)]
+    pub created_unix_ms: u64,
     #[serde(default)]
     pub source: Value,
 }
@@ -344,6 +346,7 @@ impl Recorder {
             return Err(fail("recording is already finished"));
         }
         validate_artifact(&meta)?;
+        let created_unix_ms = now_unix_ms();
         let kind = meta.kind.clone();
         let name = meta.name.clone();
         let call_id = meta.call_id.clone();
@@ -417,6 +420,7 @@ impl Recorder {
                 sha256: hash.clone(),
                 path: relative,
                 call_id: meta.call_id,
+                created_unix_ms,
                 source: meta.source,
             };
             write_new_atomic(
@@ -1147,6 +1151,11 @@ mod tests {
                 .count()
         };
         assert_eq!(2, count("screenshot"));
+        assert!(manifest
+            .artifacts
+            .iter()
+            .filter(|item| item.kind == "screenshot")
+            .all(|item| item.created_unix_ms != 0));
         assert_eq!(2, count("thumbnail"));
         assert_eq!(1, count("video"));
         let video = manifest

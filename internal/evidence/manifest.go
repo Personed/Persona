@@ -8,15 +8,16 @@ import (
 
 // ArtifactRecord is one artifact entry in a finalized evidence manifest.
 type ArtifactRecord struct {
-	ID       string          `json:"id"`
-	Kind     string          `json:"kind"`
-	Name     string          `json:"name"`
-	MimeType string          `json:"mimeType"`
-	Bytes    int64           `json:"bytes"`
-	SHA256   string          `json:"sha256"`
-	Path     string          `json:"path"`
-	CallID   string          `json:"callId"`
-	Source   json.RawMessage `json:"source"`
+	ID            string          `json:"id"`
+	Kind          string          `json:"kind"`
+	Name          string          `json:"name"`
+	MimeType      string          `json:"mimeType"`
+	Bytes         int64           `json:"bytes"`
+	SHA256        string          `json:"sha256"`
+	Path          string          `json:"path"`
+	CallID        string          `json:"callId"`
+	CreatedUnixMs int64           `json:"createdUnixMs"`
+	Source        json.RawMessage `json:"source"`
 }
 
 // Manifest is the finalized execution proof written by the Rust recorder.

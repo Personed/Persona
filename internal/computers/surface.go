@@ -198,9 +198,9 @@ func (c *Catalog) record(ctx context.Context, botID int64, mode string) (Record,
 		if config.Kind != "controller" {
 			config.Volume = "persona-" + id + "-work"
 		}
-		name := "共用隔离电脑"
+		name := "Computador isolado compartilhado"
 		if mode == "dedicated" {
-			name = "独立隔离电脑"
+			name = "Computador isolado dedicado"
 		}
 		scope := &Scope{Kind: "shared"}
 		if mode == "dedicated" {

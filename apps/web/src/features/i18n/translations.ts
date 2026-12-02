@@ -227,6 +227,8 @@ export const translations: Record<Language, Record<string, string>> = {
     配置工作电脑: "Configurar computador de trabalho",
     安装并连接浏览器: "Instalar e conectar navegador",
     重新检查桌面: "Verificar área de trabalho novamente",
+    启用浏览器: "Ativar navegador",
+    启用桌面: "Ativar área de trabalho",
     浏览器和桌面: "Navegador e área de trabalho",
     允许的操作: "Ações permitidas",
     浏览器模式: "Modo do navegador",
@@ -347,6 +349,8 @@ export const translations: Record<Language, Record<string, string>> = {
     项进行中: "itens em andamento",
     尚未就绪: "ainda não está pronto",
     尚未启用: "ainda não está ativado",
+    "服务正在准备。首次配置可能需要几分钟。":
+      "O serviço está sendo preparado. A primeira configuração pode levar alguns minutos.",
     启用: "Ativar",
     请联系管理员启用: "Entre em contato com o administrador para ativar ",
     接管: "Assumir controle",

@@ -58,7 +58,10 @@ while (!closing) {
 }
 if (!closing) {
   start("/usr/libexec/at-spi-bus-launcher", ["--launch-immediately"]);
-  const bus = process.env.AT_SPI_BUS.replace(/^unix:path=/, "").replace(/,.*/, "");
+  const bus = process.env.AT_SPI_BUS.replace(/^unix:path=/, "").replace(
+    /,.*/,
+    "",
+  );
   for (let waited = 0; waited < 5000; waited += 100) {
     try {
       await access(bus);
@@ -69,5 +72,6 @@ if (!closing) {
   }
   start("/usr/libexec/at-spi2-registryd", []);
   start("openbox", []);
+  start("xcompmgr", ["-c", "-C"]);
   start("pcmanfm", ["--desktop"]);
 }
