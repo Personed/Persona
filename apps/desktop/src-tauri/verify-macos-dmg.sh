@@ -31,22 +31,32 @@ mkdir -p "$work/home" target/preview
 # home, before validating the separate embedded-Kiri path against the DMG.
 run_smoke() {
 env HOME="$1" python3 - "$2" "$3" "$4" <<'PY'
-import os, signal, subprocess, sys, tempfile
-with tempfile.TemporaryFile(mode="w+") as log:
-    with subprocess.Popen([sys.argv[1], sys.argv[2]],
-                          stdout=log, stderr=subprocess.STDOUT,
-                          start_new_session=True) as process:
-        try:
-            status = process.wait(timeout=int(sys.argv[3]))
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
-            status = 124
-    log.seek(0)
-    output = log.read()
-print(output, flush=True)
+import os, pathlib, signal, subprocess, sys, tempfile, time
+with tempfile.TemporaryDirectory() as tmp:
+    path = pathlib.Path(tmp) / "persona.log"
+    with path.open("wb") as log, path.open("rb") as reader:
+        with subprocess.Popen([sys.argv[1], sys.argv[2]],
+                              stdout=log, stderr=subprocess.STDOUT,
+                              start_new_session=True) as process:
+            deadline = time.monotonic() + int(sys.argv[3])
+            output = bytearray()
+            def drain():
+                chunk = reader.read()
+                if chunk:
+                    output.extend(chunk)
+                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.buffer.flush()
+            while process.poll() is None and time.monotonic() < deadline:
+                drain()
+                time.sleep(1)
+            status = process.poll()
+            if status is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                status = 124
+            drain()
 assert status == 0, f"Persona startup exited with {status}"
-assert "loopback navigation finished after native cookie verification" in output
+assert b"loopback navigation finished after native cookie verification" in output
 PY
 }
 run_smoke "$work/home" "$app/Contents/MacOS/persona" --smoke-test 120
