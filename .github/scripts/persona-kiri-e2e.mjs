@@ -79,7 +79,7 @@ try {
   execKiri(["exec", "-d", "--user", "1000:1000", container, "node", "/home/persona/persona-e2e-endpoint.mjs"]);
   for (let i = 0; i < 20; i++) {
     try {
-      execKiri(["exec", container, "curl", "-fsS", "http://127.0.0.1:31415/health"]);
+      execKiri(["exec", container, "curl", "--noproxy", "127.0.0.1", "-fsS", "http://127.0.0.1:31415/health"]);
       break;
     } catch (error) {
       if (i === 19) throw error;
