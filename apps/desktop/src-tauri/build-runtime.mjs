@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { access, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { desktopBinary } from "../../../packages/agent/src/harness/desktop-driver.mjs";
 
@@ -133,7 +133,12 @@ export async function buildRuntime(runtime) {
   ]) {
     const destination = join(runtime, "work", name);
     await mkdir(dirname(destination), { recursive: true });
-    await cp(join(root, name), destination, { recursive: true });
+    await cp(join(root, name), destination, {
+      recursive: true,
+      filter: (source) =>
+        !source.includes(`${sep}target${sep}`) &&
+        !source.endsWith(`${sep}target`),
+    });
   }
   await cp(
     join(root, "deploy/licenses"),
