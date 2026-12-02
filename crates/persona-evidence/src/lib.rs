@@ -390,9 +390,25 @@ impl Recorder {
         } else {
             fs::rename(&temp, &target)?;
         }
-        if !self.artifact_ids.iter().any(|id| id == &hash) {
+        // The blob is content-addressed and deduplicated, but a different kind
+        // for the same bytes is a separate logical artifact. In particular a
+        // command output can also be the JUnit report that must be delivered.
+        let duplicate_kind = self
+            .artifacts
+            .iter()
+            .any(|item| item.sha256 == hash && item.kind == kind);
+        let mut record_id = hash.clone();
+        if !duplicate_kind {
+            if self.artifacts.iter().any(|item| item.sha256 == hash) {
+                record_id = format!("{hash}-{kind}");
+                let mut suffix = 2;
+                while self.artifacts.iter().any(|item| item.id == record_id) {
+                    record_id = format!("{hash}-{kind}-{suffix}");
+                    suffix += 1;
+                }
+            }
             let record = ArtifactRecord {
-                id: hash.clone(),
+                id: record_id.clone(),
                 kind: meta.kind,
                 name: meta.name,
                 mime_type: meta.mime_type,
@@ -404,16 +420,16 @@ impl Recorder {
             };
             write_new_atomic(
                 &self.dir.join("artifacts"),
-                &format!("{hash}.json"),
+                &format!("{record_id}.json"),
                 serde_json::to_vec_pretty(&record)?.as_slice(),
             )?;
-            self.artifact_ids.push(hash.clone());
+            self.artifact_ids.push(record_id.clone());
             self.artifacts.push(record);
         }
         let is_screenshot = kind == "screenshot";
         self.event(
             "artifact",
-            json!({"id":hash,"kind":kind.clone(),"name":name.clone(),"bytes":bytes,"callId":call_id.clone()}),
+            json!({"id":record_id,"kind":kind.clone(),"name":name.clone(),"bytes":bytes,"callId":call_id.clone()}),
             now_unix_ms(),
         )?;
         if is_screenshot {
@@ -1160,6 +1176,42 @@ mod tests {
         assert_eq!("persona-evidence/v1", stored["schema"]);
         assert_eq!("complete", stored["status"]);
         assert_eq!("kiri", stored["runtime"]["kind"]);
+    }
+
+    #[test]
+    fn duplicate_content_keeps_distinct_logical_kinds() {
+        let dir = tempdir("record").join("exec-kinds");
+        let mut recorder = Recorder::create(&dir, meta()).unwrap();
+        let data = br#"<testsuite tests="1"/>"#;
+        for kind in ["trace", "test-report"] {
+            recorder
+                .artifact(
+                    ArtifactMeta {
+                        kind: kind.into(),
+                        name: format!("{kind}.xml"),
+                        mime_type: "application/xml".into(),
+                        call_id: String::new(),
+                        source: json!({}),
+                    },
+                    data.len() as u64,
+                    &data[..],
+                )
+                .unwrap();
+        }
+        let manifest = recorder.finish("complete", Some(0), None).unwrap();
+        let trace = manifest
+            .artifacts
+            .iter()
+            .find(|item| item.kind == "trace")
+            .unwrap();
+        let report = manifest
+            .artifacts
+            .iter()
+            .find(|item| item.kind == "test-report")
+            .unwrap();
+        assert_ne!(trace.id, report.id);
+        assert_eq!(trace.sha256, report.sha256);
+        assert_eq!(trace.path, report.path);
     }
 
     #[test]
