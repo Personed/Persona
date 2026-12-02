@@ -239,7 +239,11 @@ pub fn ensure_ready(
         .arg("daemon")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(if std::env::args().any(|arg| arg == "--kiri-smoke-test") {
+            Stdio::inherit()
+        } else {
+            Stdio::null()
+        })
         .spawn()
         .map_err(|_| "Não foi possível iniciar o motor isolado do Persona.")?;
     let engine = Arc::new(Engine {
