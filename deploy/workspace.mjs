@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { access, mkdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 await mkdir(process.env.XDG_RUNTIME_DIR, { recursive: true, mode: 0o700 });
@@ -58,6 +58,16 @@ while (!closing) {
 }
 if (!closing) {
   start("/usr/libexec/at-spi-bus-launcher", ["--launch-immediately"]);
+  const bus = process.env.AT_SPI_BUS.replace(/^unix:path=/, "").replace(/,.*/, "");
+  for (let waited = 0; waited < 5000; waited += 100) {
+    try {
+      await access(bus);
+      break;
+    } catch {
+      await delay(100);
+    }
+  }
+  start("/usr/libexec/at-spi2-registryd", []);
   start("openbox", []);
   start("pcmanfm", ["--desktop"]);
 }

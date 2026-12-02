@@ -54,7 +54,7 @@ COPY deploy/workspace.mjs /opt/persona/workspace.mjs
 COPY deploy/licenses/mcp-sdk.txt deploy/licenses/cross-spawn.txt deploy/licenses/proper-lockfile.txt /usr/share/doc/persona/licenses/
 COPY deploy/licenses/agent-browser.txt deploy/licenses/cua-driver.txt /usr/share/doc/persona/licenses/
 COPY deploy/licenses/fflate.txt /usr/share/doc/persona/licenses/
-ENV PATH=/opt/persona/node_modules/.bin:$PATH HOME=/home/persona DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/persona-runtime DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/persona-desktop-bus AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium AGENT_BROWSER_HEADED=1 AGENT_BROWSER_ARGS=--no-sandbox,--disable-dev-shm-usage DO_NOT_TRACK=1 CUA_TELEMETRY=0
+ENV PATH=/opt/persona/node_modules/.bin:$PATH HOME=/home/persona DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/persona-runtime DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/persona-desktop-bus AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium AGENT_BROWSER_HEADED=1 AGENT_BROWSER_ARGS=--no-sandbox,--disable-dev-shm-usage DO_NOT_TRACK=1 CUA_TELEMETRY=0 AT_SPI_BUS=unix:path=/tmp/persona-runtime/at-spi/bus_99
 USER 1000:1000
 WORKDIR /home/persona
 CMD ["node", "/opt/persona/workspace.mjs"]
