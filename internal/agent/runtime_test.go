@@ -809,7 +809,7 @@ func TestEvidenceCaptureRecordsIndependentFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := &captureTarget{data: png}
-	capture := startEvidenceCapture(target, recording)
+	capture := startEvidenceCapture(target, recording, nil)
 	deadline := time.Now().Add(2 * time.Second)
 	for target.calls == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

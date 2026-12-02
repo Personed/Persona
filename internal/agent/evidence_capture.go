@@ -30,13 +30,13 @@ type evidenceCapture struct {
 // per second, while unchanged screens exponentially back off. Exact duplicate
 // frames are not written again; Rust's visual comparison compresses near
 // duplicates when the video is rendered.
-func startEvidenceCapture(target computer.Target, recorder *evidence.Recording) *evidenceCapture {
+func startEvidenceCapture(target computer.Target, recorder *evidence.Recording, capabilities map[string]bool) *evidenceCapture {
 	if target == nil || recorder == nil {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	capture := &evidenceCapture{cancel: cancel, done: make(chan struct{})}
-	go capture.run(ctx, target, recorder)
+	go capture.run(ctx, target, recorder, capabilities)
 	return capture
 }
 
@@ -47,11 +47,24 @@ func (c *evidenceCapture) close() {
 	})
 }
 
-func observeScreen(ctx context.Context, target computer.Target) (string, computer.Observation, error) {
+func observeScreen(ctx context.Context, target computer.Target, capabilities map[string]bool) (string, computer.Observation, error) {
 	var last error
-	for _, service := range []string{"desktop", "browser"} {
+	services := []string{}
+	if capabilities == nil || capabilities["desktopService"] {
+		services = append(services, "desktop")
+	}
+	if capabilities == nil || capabilities["browserService"] {
+		services = append(services, "browser")
+	}
+	for _, service := range services {
 		probe, cancel := context.WithTimeout(ctx, 4*time.Second)
-		observation, err := target.Observe(probe, service)
+		var observation computer.Observation
+		var err error
+		if service == "browser" {
+			observation, err = target.Execute(probe, computer.Action{Service: service, Name: "agent_browser_screenshot"})
+		} else {
+			observation, err = target.Observe(probe, service)
+		}
 		cancel()
 		if err == nil && observation.Screenshot != nil && len(observation.Screenshot.Data) != 0 {
 			return service, observation, nil
@@ -61,12 +74,12 @@ func observeScreen(ctx context.Context, target computer.Target) (string, compute
 		}
 	}
 	if last == nil {
-		last = fmt.Errorf("no desktop or browser screenshot")
+		last = fmt.Errorf("capture is not enabled for an authorized desktop or browser service")
 	}
 	return "", computer.Observation{}, last
 }
 
-func (c *evidenceCapture) run(ctx context.Context, target computer.Target, recorder *evidence.Recording) {
+func (c *evidenceCapture) run(ctx context.Context, target computer.Target, recorder *evidence.Recording, capabilities map[string]bool) {
 	defer close(c.done)
 	interval := captureActiveInterval
 	failures := 0
@@ -80,7 +93,7 @@ func (c *evidenceCapture) run(ctx context.Context, target computer.Target, recor
 			return
 		case <-timer.C:
 		}
-		service, observation, err := observeScreen(ctx, target)
+		service, observation, err := observeScreen(ctx, target, capabilities)
 		if err != nil {
 			failures++
 			if failures == 3 {

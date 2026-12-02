@@ -29,9 +29,11 @@ func (c *Catalog) EvidenceEnvironment(ctx context.Context, botID int64) (evidenc
 		info.OS = binding.Computer.OS
 		info.Arch = binding.Computer.Arch
 		info.Capabilities = map[string]bool{
-			"commands": binding.Computer.Capabilities.Commands,
-			"files":    binding.Computer.Capabilities.Files,
-			"desktop":  binding.Computer.Capabilities.Desktop,
+			"commands":       binding.Computer.Capabilities.Commands,
+			"files":          binding.Computer.Capabilities.Files,
+			"desktop":        binding.Computer.Capabilities.Desktop,
+			"browserService": binding.Services["browser"],
+			"desktopService": binding.Services["desktop"],
 		}
 	}
 	target := c.target(*record)

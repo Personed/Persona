@@ -293,7 +293,7 @@ func localGitState(ctx context.Context, dir string) workspaceGitState {
 	if len(state.Commit) != 40 {
 		return workspaceGitState{}
 	}
-	status, err := exec.CommandContext(probe, "git", "-C", dir, "status", "--short", "--branch").Output()
+	status, err := exec.CommandContext(probe, "git", "-C", dir, "status", "--short", "--branch", "-uall").Output()
 	if err == nil {
 		lines := strings.Split(strings.TrimRight(string(status), "\n"), "\n")
 		if len(lines) > 0 {
@@ -320,7 +320,7 @@ func remoteGitState(ctx context.Context, target computer.Target, dir string) wor
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var stdout bytes.Buffer
-	process, err := target.Start(probe, computer.Command{Path: "sh", Args: []string{"-c", "git rev-parse HEAD 2>/dev/null && git status --short --branch 2>/dev/null", "persona-git-state"}, Dir: dir, Stdout: &stdout})
+	process, err := target.Start(probe, computer.Command{Path: "sh", Args: []string{"-c", "git rev-parse HEAD 2>/dev/null && git status --short --branch -uall 2>/dev/null", "persona-git-state"}, Dir: dir, Stdout: &stdout})
 	if err != nil {
 		return state
 	}
@@ -1030,7 +1030,11 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 		}
 		if recorder != nil {
 			startedAt := time.Now()
-			capture := startEvidenceCapture(workTarget, recorder)
+			var captureCapabilities map[string]bool
+			if workComputer != nil {
+				captureCapabilities = workComputer.Capabilities
+			}
+			capture := startEvidenceCapture(workTarget, recorder, captureCapabilities)
 			defer func() {
 				if capture != nil {
 					capture.close()
