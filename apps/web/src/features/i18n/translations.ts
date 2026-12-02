@@ -524,6 +524,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "Bot 的工作环境": "Ambiente de trabalho deste Bot",
     使用服务容器: "Usar contêiner do serviço",
     使用服务电脑: "Usar computador do serviço",
+    服务所在电脑: "Computador do serviço",
+    服务所在容器: "Contêiner do serviço",
     使用这台电脑: "Usar este computador",
     共享隔离电脑: "Computador isolado compartilhado",
     专用隔离电脑: "Computador isolado exclusivo",
@@ -948,6 +950,8 @@ export const translations: Record<Language, Record<string, string>> = {
       "Connect to a Kiri host with a prepared work environment.",
     "使用 Kiri 管理的工作容器。远程电脑通过 SSH 接入。Bot 的隔离环境包含桌面和 Chromium 浏览器。":
       "Use work containers managed by Kiri. Remote hosts connect over SSH. Each Bot's isolated environment includes a desktop and Chromium browser.",
+    服务所在电脑: "Service computer",
+    服务所在容器: "Service container",
     "准备本地 Kiri 镜像": "Prepare local Kiri images",
     "Kiri 准备未完成。": "Kiri preparation did not complete.",
     "Kiri 位置": "Kiri location",

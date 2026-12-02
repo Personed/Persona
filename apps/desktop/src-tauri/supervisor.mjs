@@ -93,7 +93,7 @@ input.on("line", async (line) => {
                   error.message.startsWith("A etapa de instalação") ||
                   error.message.startsWith("Conexão com a área de trabalho"))
               ? error.message
-              : "Não foi possível iniciar o perfil Kiri isolado. Verifique se o Kiri está ativo e tente novamente.";
+              : "Não foi possível iniciar o perfil Kiri isolado. Verifique se o Kiri está ativo e tente novamente, ou escolha Execução direta para continuar neste computador.";
     send({ type: "failed", ...(message ? { message } : {}) });
     void stop();
   }
