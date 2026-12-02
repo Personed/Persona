@@ -459,10 +459,10 @@ func TestPrepareRemoteLaunchStagesInputsOnWorkComputer(t *testing.T) {
 	if sessionDir != "/home/persona/.persona/pi/bots/1/sessions" || promptPath != "/home/persona/.persona/pi/bots/1/instructions.md" || toolsPath != "/home/persona/.persona/pi/bots/1/persona-tools.json" {
 		t.Fatalf("unexpected remote paths: %q %q %q", sessionDir, promptPath, toolsPath)
 	}
-	if len(extensions) != 1 || extensions[0] != "/opt/persona/pi-tools.mjs" {
-		t.Fatalf("packaged work-computer extension was not used: %v", extensions)
+	if len(extensions) != 1 || !strings.HasPrefix(extensions[0], "/home/persona/.persona/pi/bots/1/extensions/") {
+		t.Fatalf("configured extension was not staged on the work computer: %v", extensions)
 	}
-	if string(target.files[filepath.ToSlash(promptPath)]) != "instructions" {
+	if string(target.files[filepath.ToSlash(extensions[0])]) != "// extension" || string(target.files[filepath.ToSlash(promptPath)]) != "instructions" {
 		t.Fatalf("staged file contents missing: %+v", target.files)
 	}
 	var manifest struct {

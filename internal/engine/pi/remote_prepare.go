@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/engine"
@@ -25,13 +26,6 @@ func prepareRemoteLaunch(ctx context.Context, target computer.Target, workDir st
 	}
 	for index, local := range extensions {
 		base := filepath.Base(local)
-		if base == "pi-tools.mjs" || base == "pi-auth.mjs" {
-			packaged := pathpkg.Join("/opt/persona", base)
-			if info, statErr := target.Stat(ctx, packaged); statErr == nil && !info.Dir {
-				extensionPaths = append(extensionPaths, packaged)
-				continue
-			}
-		}
 		data, readErr := os.ReadFile(local)
 		if readErr != nil {
 			return nil, "", "", "", readErr
@@ -42,6 +36,11 @@ func prepareRemoteLaunch(ctx context.Context, target computer.Target, workDir st
 			return nil, "", "", "", fmt.Errorf("pi: copy extension to work computer: %w", err)
 		}
 		extensionPaths = append(extensionPaths, remote)
+	}
+	if len(extensionPaths) != 0 {
+		if err := linkRemoteDependencies(ctx, target, root); err != nil {
+			return nil, "", "", "", err
+		}
 	}
 	if options.SystemPrompt != "" {
 		instructions := pathpkg.Join(root, "instructions.md")
@@ -89,4 +88,31 @@ func remoteHome(ctx context.Context, target computer.Target, fallback string) st
 
 func remoteRuntimeHome(ctx context.Context, target computer.Target, fallback string) string {
 	return pathpkg.Join(remoteHome(ctx, target, fallback), ".persona", "engines")
+}
+
+// linkRemoteDependencies lets a copied extension resolve the runtime packages
+// already installed in the workspace image. The configured extension bytes are
+// still authoritative; /opt/persona only supplies their dependencies.
+func linkRemoteDependencies(ctx context.Context, target computer.Target, root string) error {
+	if info, err := target.Stat(ctx, "/opt/persona/node_modules"); err != nil || !info.Dir {
+		return nil
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	process, err := target.Start(probe, computer.Command{
+		Path: "ln",
+		Args: []string{"-sfn", "/opt/persona/node_modules", pathpkg.Join(root, "node_modules")},
+		Dir:  root,
+	})
+	if err != nil {
+		return fmt.Errorf("pi: link work-computer extension dependencies: %w", err)
+	}
+	code, err := process.Wait()
+	if err == nil && code != 0 {
+		err = fmt.Errorf("ln exited %d", code)
+	}
+	if err != nil {
+		return fmt.Errorf("pi: link work-computer extension dependencies: %w", err)
+	}
+	return nil
 }
