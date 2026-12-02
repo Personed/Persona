@@ -104,7 +104,10 @@ form.addEventListener("submit", async (event) => {
     const message = errorTranslations[cause.message] || cause.message;
     error.textContent = message;
     error.hidden = false;
-    kiri.hidden = document.documentElement.dataset.platform === "darwin" || !local || stage !== "checking";
+    kiri.hidden =
+      document.documentElement.dataset.platform === "darwin" ||
+      !local ||
+      stage !== "checking";
     error.focus();
   } finally {
     choices.disabled = false;

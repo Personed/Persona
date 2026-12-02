@@ -43,20 +43,32 @@ impl Runtime {
             || !tools.join("docker").is_file()
             || !tools.join("cli-plugins/docker-compose").is_file()
         {
-            return Err("A instalação do Persona está incompleta. Reinstale pelo DMG do Persona.".into());
+            return Err(
+                "A instalação do Persona está incompleta. Reinstale pelo DMG do Persona.".into(),
+            );
         }
         let state = home.join(".kiri-persona");
         let socket = state.join("run/docker.sock");
         // Darwin's sockaddr_un.sun_path is 104 bytes including the terminator.
         if socket.as_os_str().as_bytes().len() >= 104 {
-            return Err("O caminho da pasta pessoal é longo demais para o motor isolado do Persona.".into());
+            return Err(
+                "O caminho da pasta pessoal é longo demais para o motor isolado do Persona.".into(),
+            );
         }
-        Ok(Self { home, executable, tools, state, socket })
+        Ok(Self {
+            home,
+            executable,
+            tools,
+            state,
+            socket,
+        })
     }
 
     fn configure(&self, command: &mut Command) {
         let path = env::join_paths([
-            self.executable.parent().expect("embedded executable parent"),
+            self.executable
+                .parent()
+                .expect("embedded executable parent"),
             self.tools.as_path(),
             Path::new("/usr/bin"),
             Path::new("/bin"),
@@ -84,7 +96,12 @@ impl Runtime {
     }
 
     fn prepare(&self) -> io::Result<File> {
-        for dir in [&self.state, &self.state.join("run"), &self.state.join("data"), &self.state.join("cli")] {
+        for dir in [
+            &self.state,
+            &self.state.join("run"),
+            &self.state.join("data"),
+            &self.state.join("cli"),
+        ] {
             match DirBuilder::new().mode(0o700).create(dir) {
                 Ok(()) => (),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
@@ -95,7 +112,9 @@ impl Runtime {
                 || metadata.uid() != unsafe { libc::geteuid() }
                 || metadata.mode() & 0o077 != 0
             {
-                return Err(io::Error::other("private engine directory not owned or not private"));
+                return Err(io::Error::other(
+                    "private engine directory not owned or not private",
+                ));
             }
         }
         let lock = OpenOptions::new()
@@ -133,8 +152,10 @@ impl Runtime {
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(config)?;
         let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.nlink() != 1
-            || metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0
+        if !metadata.is_file()
+            || metadata.nlink() != 1
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.mode() & 0o077 != 0
         {
             return Err(io::Error::other("unsafe private Docker configuration"));
         }
@@ -221,7 +242,11 @@ pub fn ensure_ready(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "Não foi possível iniciar o motor isolado do Persona.")?;
-    let engine = Arc::new(Engine { runtime, child: Mutex::new(child), _lock: lock });
+    let engine = Arc::new(Engine {
+        runtime,
+        child: Mutex::new(child),
+        _lock: lock,
+    });
     let deadline = Instant::now() + Duration::from_secs(30);
     while !cancelled() && Instant::now() < deadline {
         if !matches!(engine.child.lock().unwrap().try_wait(), Ok(None)) {

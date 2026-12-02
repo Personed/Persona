@@ -1,36 +1,29 @@
-import { access, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   acquirePilotDockerProfile,
   pilotContainerEngine,
 } from "./docker-profile.mjs";
-import { releaseEntry, runtimeDirectory } from "./layout.mjs";
+import { installed, releaseEntry, runtimeDirectory } from "./layout.mjs";
 
-async function hostingModule(name) {
-  const packaged = join(
-    runtimeDirectory,
-    "node_modules",
-    "@persona",
-    "hosting",
-    "src",
-    name,
+function hostingModule(name) {
+  // Node cannot execute workspace TypeScript staged below node_modules.
+  // Installed builds consume JavaScript compiled at package time instead.
+  return import(
+    pathToFileURL(
+      join(
+        runtimeDirectory,
+        installed ? `hosting-${name}.mjs` : `packages/hosting/src/${name}.ts`,
+      ),
+    ).href
   );
-  try {
-    await access(packaged);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    return import(
-      pathToFileURL(join(runtimeDirectory, "packages/hosting/src", name)).href
-    );
-  }
-  return import(pathToFileURL(packaged).href);
 }
 
 export async function loadPilotDockerRuntime() {
   const [{ LocalStack }, { releaseSchema }] = await Promise.all([
-    hostingModule("stack.ts"),
-    hostingModule("install.ts"),
+    hostingModule("stack"),
+    hostingModule("install"),
   ]);
   const release = releaseSchema.parse(
     JSON.parse(await readFile(releaseEntry, "utf8")),

@@ -240,13 +240,18 @@ pub fn check_embedded_kiri_profile(socket: &std::path::Path) -> Result<(), Strin
     }
     let value: serde_json::Value = serde_json::from_reader(
         std::fs::File::open(&path).map_err(|_| "Perfil Kiri anterior indisponível.")?,
-    ).map_err(|_| "Perfil Kiri anterior inválido.")?;
-    let same_engine = value["services"]["controller"]["volumes"].as_array().is_some_and(|volumes| {
-        volumes.iter().any(|mount| {
-            mount["target"] == "/var/run/docker.sock" &&
-            mount["source"].as_str().is_some_and(|source| std::path::Path::new(source) == socket)
-        })
-    });
+    )
+    .map_err(|_| "Perfil Kiri anterior inválido.")?;
+    let same_engine = value["services"]["controller"]["volumes"]
+        .as_array()
+        .is_some_and(|volumes| {
+            volumes.iter().any(|mount| {
+                mount["target"] == "/var/run/docker.sock"
+                    && mount["source"]
+                        .as_str()
+                        .is_some_and(|source| std::path::Path::new(source) == socket)
+            })
+        });
     if same_engine {
         Ok(())
     } else {

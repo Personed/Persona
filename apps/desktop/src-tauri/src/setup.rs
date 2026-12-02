@@ -388,7 +388,9 @@ pub fn setup_kiri(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 
 pub fn is_packaged_smoke() -> bool {
-    std::env::args().any(|arg| arg == "--smoke-test" || (cfg!(target_os = "macos") && arg == "--kiri-smoke-test"))
+    std::env::args().any(|arg| {
+        arg == "--smoke-test" || (cfg!(target_os = "macos") && arg == "--kiri-smoke-test")
+    })
 }
 
 pub fn progress(app: &tauri::AppHandle, phase: &str, message: &str) {
@@ -418,9 +420,10 @@ pub fn show_failure(app: &tauri::AppHandle, setup: &Setup, message: &str) {
 pub fn open(app: &tauri::AppHandle) -> tauri::Result<()> {
     let expected = url();
     let navigation = app.state::<Arc<Setup>>().inner().clone();
-    let smoke_kiri = cfg!(target_os = "macos")
-        && std::env::args().any(|arg| arg == "--kiri-smoke-test");
-    let auto_start = is_packaged_smoke() || std::env::args().any(|arg| arg == "--native-death-test");
+    let smoke_kiri =
+        cfg!(target_os = "macos") && std::env::args().any(|arg| arg == "--kiri-smoke-test");
+    let auto_start =
+        is_packaged_smoke() || std::env::args().any(|arg| arg == "--native-death-test");
     let window =
         tauri::WebviewWindowBuilder::new(app, "setup", tauri::WebviewUrl::App("setup.html".into()))
             .title("Configurar Persona")

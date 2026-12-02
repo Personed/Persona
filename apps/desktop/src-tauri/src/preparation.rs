@@ -324,7 +324,9 @@ fn run_worker(
                 cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst)
             },
         ) {
-            _ if cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst) => {
+            _ if cancellation_seen.load(Ordering::SeqCst)
+                || setup.closing.load(Ordering::SeqCst) =>
+            {
                 return cancelled(false);
             }
             Ok(engine) => engine,

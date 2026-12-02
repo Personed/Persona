@@ -201,17 +201,21 @@ fn run_supervisor(
             "supervisor.mjs"
         });
         #[cfg(target_os = "macos")]
-        let embedded = if docker && maintenance::uses_kiri_profile().map_err(std::io::Error::other)? {
-            Some(crate::kiri::ensure_ready(
-                |phase, message| setup::progress(&app, phase, message),
-                || state.stopping.load(Ordering::SeqCst),
-            ).map_err(|error| {
-                failure_message = error.clone();
-                std::io::Error::other(error)
-            })?)
-        } else {
-            None
-        };
+        let embedded =
+            if docker && maintenance::uses_kiri_profile().map_err(std::io::Error::other)? {
+                Some(
+                    crate::kiri::ensure_ready(
+                        |phase, message| setup::progress(&app, phase, message),
+                        || state.stopping.load(Ordering::SeqCst),
+                    )
+                    .map_err(|error| {
+                        failure_message = error.clone();
+                        std::io::Error::other(error)
+                    })?,
+                )
+            } else {
+                None
+            };
         #[cfg(target_os = "macos")]
         let mut owned = OwnedProcess::spawn_configured(&script, |command| {
             if let Some(engine) = &embedded {

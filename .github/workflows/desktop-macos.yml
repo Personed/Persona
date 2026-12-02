@@ -42,7 +42,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: cargo +1.95.0 fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
-      - run: node --test apps/desktop/src-tauri/{layout-macos,kiri-macos-package}.test.mjs
+      - run: node --test apps/desktop/src-tauri/{layout-macos,kiri-macos-package,docker-runtime-package}.test.mjs
       - name: Bundle Persona for macOS 15
         env:
           PERSONA_SERVICE_BIN: ${{ runner.temp }}/persona

@@ -337,7 +337,8 @@ export class LocalStack {
                 this.engine !== "kiri" || process.platform === "win32"
                   ? "/var/run/docker.sock"
                   : process.platform === "darwin"
-                    ? process.env.PERSONA_EMBEDDED_KIRI && process.env.KIRI_SOCKET
+                    ? process.env.PERSONA_EMBEDDED_KIRI &&
+                      process.env.KIRI_SOCKET
                       ? process.env.KIRI_SOCKET
                       : join(homedir(), ".kiri", "run", "docker.sock")
                     : "/run/kiri/docker.sock",

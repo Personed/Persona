@@ -19,7 +19,10 @@ impl OwnedProcess {
         Self::spawn_configured(script, |_| {})
     }
 
-    pub fn spawn_configured(script: &Path, configure: impl FnOnce(&mut Command)) -> io::Result<Self> {
+    pub fn spawn_configured(
+        script: &Path,
+        configure: impl FnOnce(&mut Command),
+    ) -> io::Result<Self> {
         let mut command = Command::new(crate::layout::node());
         if crate::tray::enabled() {
             command.env("PERSONA_NATIVE_ACCOUNTS", "1");
@@ -42,7 +45,12 @@ impl OwnedProcess {
             command.env("PERSONA_PACKAGED_SMOKE", "1");
         }
         #[cfg(target_os = "macos")]
-        for key in ["DOCKER_HOST", "DOCKER_CONTEXT", "KIRI_SOCKET", "PERSONA_EMBEDDED_KIRI"] {
+        for key in [
+            "DOCKER_HOST",
+            "DOCKER_CONTEXT",
+            "KIRI_SOCKET",
+            "PERSONA_EMBEDDED_KIRI",
+        ] {
             command.env_remove(key);
         }
         configure(&mut command);

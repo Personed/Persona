@@ -18,3 +18,14 @@ export async function buildPilotBundle(entry, output) {
     logLevel: "warning",
   });
 }
+
+export async function buildPilotContainerRuntime(directory) {
+  await buildPilotBundle(
+    join(root, "packages/hosting/src/stack.ts"),
+    join(directory, "hosting-stack.mjs"),
+  );
+  await buildPilotBundle(
+    join(root, "packages/hosting/src/install.ts"),
+    join(directory, "hosting-install.mjs"),
+  );
+}

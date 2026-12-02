@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPilotBundle } from "./build-pilot-bundle.mjs";
+import {
+  buildPilotBundle,
+  buildPilotContainerRuntime,
+} from "./build-pilot-bundle.mjs";
 import { buildRuntime } from "./build-runtime.mjs";
 
 const mac = process.platform === "darwin";
@@ -29,6 +32,7 @@ const temporary = join(process.env.RUNNER_TEMP ?? tmpdir(), "opencode");
 await mkdir(temporary, { recursive: true });
 const stage = await mkdtemp(join(temporary, "pi-"));
 await buildRuntime(join(stage, "runtime"));
+await buildPilotContainerRuntime(join(stage, "runtime"));
 // The supervisor launches the Go service; bundle its binary and wire contract.
 const serviceBin = process.env.PERSONA_SERVICE_BIN;
 if (!serviceBin)
@@ -43,8 +47,8 @@ for (const entry of [
   "runtime/release.json",
   `runtime/${binaryName}`,
   "runtime/contracts/api/procedures.json",
-  "runtime/node_modules/@persona/hosting/src/stack.ts",
-  "runtime/node_modules/@persona/hosting/src/install.ts",
+  "runtime/hosting-stack.mjs",
+  "runtime/hosting-install.mjs",
   "runtime/work/deploy/workspace.Dockerfile",
   "runtime/work/deploy/proxy.Dockerfile",
   "runtime/work/packages/agent/src/harness/worker.mjs",
@@ -88,6 +92,19 @@ await writeFile(
   join(stage, "installer.json"),
   JSON.stringify({ pilot: true, node: process.versions.node }),
 );
+const runtimeSmoke = spawnSync(
+  join(stage, nodeName),
+  [
+    "--input-type=module",
+    "-e",
+    'const { loadPilotDockerRuntime } = await import("./docker-service.mjs"); await loadPilotDockerRuntime();',
+  ],
+  { cwd: stage, stdio: "inherit", timeout: 20_000, windowsHide: true },
+);
+if (runtimeSmoke.error || runtimeSmoke.status !== 0)
+  throw (
+    runtimeSmoke.error ?? new Error("Installed Kiri runtime could not load.")
+  );
 const cli = fileURLToPath(
   new URL("../../../node_modules/@tauri-apps/cli/tauri.js", import.meta.url),
 );
@@ -127,7 +144,10 @@ if (result.error || result.status !== 0)
 if (mac) {
   const bundled = spawnSync(
     "/bin/bash",
-    [join(base, "bundle-kiri-macos.sh"), join(base, "target", "release", "bundle", "macos", "Persona.app")],
+    [
+      join(base, "bundle-kiri-macos.sh"),
+      join(base, "target", "release", "bundle", "macos", "Persona.app"),
+    ],
     { cwd: base, stdio: "inherit" },
   );
   if (bundled.error || bundled.status !== 0)
