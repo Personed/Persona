@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPilotBundle } from "./build-pilot-bundle.mjs";
+import { buildPilotBundle, buildPilotContainerRuntime } from "./build-pilot-bundle.mjs";
 import { buildRuntime } from "./build-runtime.mjs";
 
 if (
@@ -26,6 +26,7 @@ const temporary = join(process.env.RUNNER_TEMP ?? tmpdir(), "opencode");
 await mkdir(temporary, { recursive: true });
 const stage = await mkdtemp(join(temporary, "pi-"));
 await buildRuntime(join(stage, "runtime"));
+await buildPilotContainerRuntime(join(stage, "runtime"));
 // The supervisor launches the Go service; bundle its binary and wire contract.
 const serviceBin = process.env.PERSONA_SERVICE_BIN;
 if (!serviceBin)
@@ -40,7 +41,8 @@ for (const entry of [
   "runtime/release.json",
   "runtime/persona.exe",
   "runtime/contracts/api/procedures.json",
-  "runtime/node_modules/@persona/hosting/src/stack.ts",
+  "runtime/hosting-stack.mjs",
+  "runtime/hosting-install.mjs",
   "runtime/node_modules/@persona/hosting/src/install.ts",
   "runtime/work/deploy/workspace.Dockerfile",
   "runtime/work/deploy/proxy.Dockerfile",
@@ -85,6 +87,19 @@ await writeFile(
   join(stage, "installer.json"),
   JSON.stringify({ pilot: true, node: process.versions.node }),
 );
+const runtimeSmoke = spawnSync(
+  join(stage, nodeName),
+  [
+    "--input-type=module",
+    "-e",
+    'const { loadPilotDockerRuntime } = await import("./docker-service.mjs"); await loadPilotDockerRuntime();',
+  ],
+  { cwd: stage, stdio: "inherit", timeout: 20_000, windowsHide: true },
+);
+if (runtimeSmoke.error || runtimeSmoke.status !== 0)
+  throw (
+    runtimeSmoke.error ?? new Error("Installed Kiri runtime could not load.")
+  );
 const cli = fileURLToPath(
   new URL("../../../node_modules/@tauri-apps/cli/tauri.js", import.meta.url),
 );

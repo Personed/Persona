@@ -1,0 +1,46 @@
+name: Windows Kiri installer fix
+on:
+  push:
+    branches: [fix/persona-windows-kiri-loader]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: pnpm install --frozen-lockfile
+      - name: Test installed Kiri runtime
+        run: node --test apps/desktop/src-tauri/docker-runtime-package.test.mjs apps/desktop/src-tauri/docker-service.test.mjs
+      - run: go build -o "$env:RUNNER_TEMP/persona.exe" ./cmd/persona
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: cargo +1.95.0 fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
+      - name: Build and test the Windows package
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PERSONA_SERVICE_BIN: ${{ runner.temp }}/persona.exe
+          PERSONA_CONTRACT_DIR: ${{ github.workspace }}/contracts/api
+          RUSTUP_TOOLCHAIN: "1.95.0"
+        run: pnpm --filter @persona/desktop dist
+      - name: Checksum the installer
+        shell: pwsh
+        run: |
+          Set-Location apps/desktop/src-tauri/target/release/bundle/nsis
+          $exe = Get-ChildItem *-setup.exe
+          if (@($exe).Count -ne 1) { throw "Expected one Persona installer" }
+          "$( (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($exe.Name)" | Out-File SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Persona-Windows-x64-Kiri-fix
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
+          if-no-files-found: error
