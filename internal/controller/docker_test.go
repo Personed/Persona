@@ -313,11 +313,21 @@ func TestStartFailsClosed(t *testing.T) {
 func TestStopAndRebuild(t *testing.T) {
 	config := testConfig(NetworkNone)
 	d, fake := newTestDocker(t, config)
-	fake.on(lsContainer, "abc")
+	fake.on("docker container ls -aq --filter label=persona.computer=work --filter name=^/persona-work$", "abc")
 	fake.on(inspectWork, containerJSON(t, config, true, nil))
 	fake.on("docker container stop --time 10 persona-work", "")
 	if err := d.Stop(context.Background()); err != nil || !fake.called("docker container stop --time 10 persona-work") {
 		t.Fatalf("Stop: %v %q", err, fake.calls)
+	}
+
+	d, fake = newTestDocker(t, config)
+	fake.on("docker container ls -aq --filter label=persona.computer=work --filter name=^/persona-work$", "abc")
+	fake.on(inspectWork, containerJSON(t, config, true, func(i map[string]any) {
+		i["Config"].(map[string]any)["Image"] = "old-image"
+	}))
+	fake.on("docker container stop --time 10 persona-work", "")
+	if err := d.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop mismatched container: %v", err)
 	}
 
 	d, fake = newTestDocker(t, config)

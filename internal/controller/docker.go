@@ -347,15 +347,24 @@ func (d *Docker) Start(ctx context.Context) error {
 	return err
 }
 
-// Stop stops the container and its egress proxy.
+// Stop stops the container and its egress proxy. Stop deliberately does not
+// require the container to match the current specification: operators must be
+// able to quarantine a stale or partially migrated computer before rebuilding it.
 func (d *Docker) Stop(ctx context.Context) error {
-	state, err := d.Inspect(ctx)
+	names := d.config.Names()
+	found, err := d.exists(ctx, "label="+computerLabel+"="+d.config.ID, "name=^/"+names.Container+"$")
 	if err != nil {
 		return err
 	}
-	if state == StateRunning {
-		if _, err := d.command(ctx, "docker", "container", "stop", "--time", "10", d.config.Names().Container); err != nil {
+	if found {
+		info, err := d.inspectContainer(ctx, names.Container)
+		if err != nil {
 			return err
+		}
+		if info.State.Running {
+			if _, err := d.command(ctx, "docker", "container", "stop", "--time", "10", names.Container); err != nil {
+				return err
+			}
 		}
 	}
 	if d.web != nil {
