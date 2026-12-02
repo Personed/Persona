@@ -237,6 +237,9 @@ pub fn ensure_ready(
     runtime.configure(&mut command);
     let child = command
         .arg("daemon")
+        // A cold first-use Compose start can take over a minute to prepare.
+        // Keep the private VM warm across that gap without disabling idle sleep.
+        .env("KIRI_IDLE_SECS", "300")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(if std::env::args().any(|arg| arg == "--kiri-smoke-test") {
