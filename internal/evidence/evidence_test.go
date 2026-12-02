@@ -38,7 +38,11 @@ func TestRecordingEndToEnd(t *testing.T) {
 	if err := recording.Event("engine_raw", map[string]any{"type": "large", "data": strings.Repeat("x", 900*1024)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := recording.Artifact(ArtifactMeta{Kind: "screenshot", Name: "screen.png", MimeType: "image/png", CallID: "call"}, []byte("png")); err != nil {
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recording.Artifact(ArtifactMeta{Kind: "screenshot", Name: "screen.png", MimeType: "image/png", CallID: "call"}, png); err != nil {
 		t.Fatal(err)
 	}
 	if service.Active(3, 7) != recording {
@@ -76,8 +80,8 @@ func TestRecordingEndToEnd(t *testing.T) {
 	if manifest.Streams["stdout"].Bytes != 6 || len(manifest.Streams["stdout"].SHA256) != 64 {
 		t.Fatalf("stdout was not hashed: %+v", manifest.Streams)
 	}
-	if len(manifest.Artifacts) != 2 {
-		t.Fatalf("screenshot or large-event artifact missing: %+v", manifest.Artifacts)
+	if len(manifest.Artifacts) != 4 {
+		t.Fatalf("screenshot, thumbnail, video or large-event artifact missing: %+v", manifest.Artifacts)
 	}
 }
 

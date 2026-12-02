@@ -1,3 +1,4 @@
+use image::{imageops, ImageEncoder, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -12,6 +13,19 @@ pub const MANIFEST_SCHEMA: &str = "persona-evidence/v1";
 pub const IPC_SCHEMA: &str = "persona-evidence-ipc/v1";
 pub const MAX_CONTROL_BYTES: usize = 1024 * 1024;
 pub const MAX_PAYLOAD_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_FRAME_PIXELS: u64 = 16 * 1024 * 1024;
+const MAX_VIDEO_FRAMES: usize = 120;
+const VISUAL_CHANGE_THRESHOLD: f32 = 0.01;
+
+#[derive(Debug, Clone)]
+struct VisualFrame {
+    id: String,
+    time_unix_ms: u64,
+    width: u32,
+    height: u32,
+    changed: bool,
+    thumbnail: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionMeta {
@@ -225,6 +239,8 @@ pub struct Recorder {
     events: HashWriter,
     artifacts: Vec<ArtifactRecord>,
     artifact_ids: Vec<String>,
+    frames: Vec<VisualFrame>,
+    key_visual_sample: Option<Vec<u8>>,
     finished: bool,
 }
 
@@ -280,6 +296,8 @@ impl Recorder {
             seq: 0,
             artifacts: vec![],
             artifact_ids: vec![],
+            frames: vec![],
+            key_visual_sample: None,
             finished: false,
         })
     }
@@ -392,12 +410,231 @@ impl Recorder {
             self.artifact_ids.push(hash.clone());
             self.artifacts.push(record);
         }
+        let is_screenshot = kind == "screenshot";
         self.event(
             "artifact",
-            json!({"id":hash,"kind":kind,"name":name,"bytes":bytes,"callId":call_id}),
+            json!({"id":hash,"kind":kind.clone(),"name":name.clone(),"bytes":bytes,"callId":call_id.clone()}),
             now_unix_ms(),
         )?;
+        if is_screenshot {
+            if let Err(error) = self.visual_frame(&hash, &name, &call_id) {
+                let _ = self.event(
+                    "visual_frame_error",
+                    json!({"id":hash,"name":name,"error":error.to_string()}),
+                    now_unix_ms(),
+                );
+            }
+        }
         Ok(hash)
+    }
+
+    fn blob_path(&self, hash: &str) -> PathBuf {
+        self.dir.join(format!("blobs/{}/{}", &hash[..2], hash))
+    }
+
+    fn visual_frame(&mut self, hash: &str, name: &str, call_id: &str) -> Result<()> {
+        if let Some(last) = self.frames.last().cloned() {
+            if last.id == hash {
+                let time_unix_ms = now_unix_ms();
+                self.frames.push(VisualFrame {
+                    id: hash.into(),
+                    time_unix_ms,
+                    width: last.width,
+                    height: last.height,
+                    changed: false,
+                    thumbnail: last.thumbnail.clone(),
+                });
+                return self.event(
+                    "visual_frame",
+                    json!({
+                        "id":hash,
+                        "thumbnail":last.thumbnail,
+                        "width":last.width,
+                        "height":last.height,
+                        "changeRatio":0.0,
+                        "changed":false,
+                    }),
+                    time_unix_ms,
+                );
+            }
+        }
+        let data = fs::read(self.blob_path(hash))?;
+        let image = image::load_from_memory(&data)
+            .map_err(|error| fail(format!("screenshot image cannot be decoded: {error}")))?
+            .to_rgba8();
+        let (width, height) = (image.width(), image.height());
+        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_FRAME_PIXELS {
+            return Err(fail(
+                "screenshot dimensions exceed the evidence frame budget",
+            ));
+        }
+        let grayscale = imageops::grayscale(&image);
+        let sample =
+            imageops::resize(&grayscale, 32, 32, imageops::FilterType::Triangle).into_raw();
+        let change_ratio = self
+            .key_visual_sample
+            .as_ref()
+            .map(|previous| visual_difference(previous, &sample))
+            .unwrap_or(1.0);
+        let changed = change_ratio >= VISUAL_CHANGE_THRESHOLD;
+        if changed {
+            self.key_visual_sample = Some(sample);
+        }
+        let thumbnail = imageops::thumbnail(&image, 320, 320);
+        let thumbnail_png = encode_png(&thumbnail)?;
+        let thumbnail_name = if name.len() > 240 {
+            format!("thumb-{}.png", &name[..240])
+        } else {
+            format!("thumb-{name}")
+        };
+        let thumbnail_id = self.artifact(
+            ArtifactMeta {
+                kind: "thumbnail".into(),
+                name: thumbnail_name,
+                mime_type: "image/png".into(),
+                call_id: call_id.into(),
+                source: json!({"frame":hash}),
+            },
+            thumbnail_png.len() as u64,
+            &thumbnail_png[..],
+        )?;
+        let time_unix_ms = now_unix_ms();
+        self.frames.push(VisualFrame {
+            id: hash.into(),
+            time_unix_ms,
+            width,
+            height,
+            changed,
+            thumbnail: thumbnail_id.clone(),
+        });
+        self.event(
+            "visual_frame",
+            json!({
+                "id":hash,
+                "thumbnail":thumbnail_id,
+                "width":width,
+                "height":height,
+                "changeRatio":change_ratio,
+                "changed":changed,
+            }),
+            time_unix_ms,
+        )
+    }
+
+    fn load_video_frame(&self, frame: &VisualFrame, canvas: (u32, u32)) -> Result<RgbaImage> {
+        let data = fs::read(self.blob_path(&frame.id))?;
+        let image = image::load_from_memory(&data)
+            .map_err(|error| fail(format!("stored frame cannot be decoded: {error}")))?
+            .to_rgba8();
+        if (image.width(), image.height()) == canvas {
+            Ok(image)
+        } else {
+            Ok(imageops::resize(
+                &image,
+                canvas.0,
+                canvas.1,
+                imageops::FilterType::Triangle,
+            ))
+        }
+    }
+
+    fn write_session_video(&mut self) -> Result<Option<String>> {
+        if self.frames.is_empty() {
+            return Ok(None);
+        }
+        let mut selected = vec![];
+        for (index, frame) in self.frames.iter().enumerate() {
+            if index == 0 || frame.changed {
+                selected.push(index);
+            }
+        }
+        if selected.len() > MAX_VIDEO_FRAMES {
+            let step = selected.len().div_ceil(MAX_VIDEO_FRAMES);
+            selected = selected.into_iter().step_by(step).collect();
+        }
+        let canvas = (
+            self.frames[selected[0]].width,
+            self.frames[selected[0]].height,
+        );
+        let temp = self.dir.join("artifacts").join(format!(
+            ".session-apng-{}-{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let result = (|| {
+            let mut out = OpenOptions::new()
+                .create_new(true)
+                .read(true)
+                .write(true)
+                .open(&temp)?;
+            let mut sequence = 0u32;
+            let mut wrote_header = false;
+            let finish_time = now_unix_ms();
+            for (position, index) in selected.iter().enumerate() {
+                let frame = self.frames[*index].clone();
+                let image = self.load_video_frame(&frame, canvas)?;
+                let encoded = encode_png(&image)?;
+                let (ihdr, idats) = png_parts(&encoded)?;
+                if !wrote_header {
+                    out.write_all(b"\x89PNG\r\n\x1a\n")?;
+                    out.write_all(&ihdr)?;
+                    write_png_chunk(
+                        &mut out,
+                        b"acTL",
+                        &(selected.len() as u32)
+                            .to_be_bytes()
+                            .into_iter()
+                            .chain(0u32.to_be_bytes())
+                            .collect::<Vec<_>>(),
+                    )?;
+                    wrote_header = true;
+                }
+                let next_time = selected
+                    .get(position + 1)
+                    .map(|next| self.frames[*next].time_unix_ms)
+                    .unwrap_or(finish_time);
+                let delay = next_time
+                    .saturating_sub(frame.time_unix_ms)
+                    .clamp(100, 5_000) as u16;
+                write_png_chunk(&mut out, b"fcTL", &frame_control(sequence, canvas, delay))?;
+                sequence += 1;
+                for data in idats {
+                    if position == 0 {
+                        write_png_chunk(&mut out, b"IDAT", &data)?;
+                    } else {
+                        let mut payload = sequence.to_be_bytes().to_vec();
+                        payload.extend_from_slice(&data);
+                        write_png_chunk(&mut out, b"fdAT", &payload)?;
+                        sequence += 1;
+                    }
+                }
+            }
+            write_png_chunk(&mut out, b"IEND", &[])?;
+            out.sync_all()?;
+            let bytes = out.metadata()?.len();
+            drop(out);
+            let file = File::open(&temp)?;
+            let source = json!({
+                "frames": self.frames.len(),
+                "selectedFrames": selected.len(),
+                "compressedFrames": self.frames.len().saturating_sub(selected.len()),
+                "visualChangeThreshold": VISUAL_CHANGE_THRESHOLD,
+            });
+            self.artifact(
+                ArtifactMeta {
+                    kind: "video".into(),
+                    name: "session.apng".into(),
+                    mime_type: "image/apng".into(),
+                    call_id: String::new(),
+                    source,
+                },
+                bytes,
+                file,
+            )
+            .map(Some)
+        })();
+        let _ = fs::remove_file(&temp);
+        result
     }
 
     pub fn finish(
@@ -408,6 +645,13 @@ impl Recorder {
     ) -> Result<Manifest> {
         if self.finished {
             return Err(fail("recording is already finished"));
+        }
+        if let Err(error) = self.write_session_video() {
+            let _ = self.event(
+                "video_render_error",
+                json!({"error":error.to_string()}),
+                now_unix_ms(),
+            );
         }
         self.finished = true;
         if !matches!(status, "complete" | "failed" | "cancelled" | "interrupted") {
@@ -450,6 +694,81 @@ impl Recorder {
     }
 }
 
+fn visual_difference(previous: &[u8], current: &[u8]) -> f32 {
+    if previous.len() != current.len() || previous.is_empty() {
+        return 1.0;
+    }
+    let total = previous
+        .iter()
+        .zip(current)
+        .map(|(a, b)| a.abs_diff(*b) as u64)
+        .sum::<u64>();
+    total as f32 / (previous.len() * 255) as f32
+}
+
+fn encode_png(image: &RgbaImage) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut out);
+    encoder
+        .write_image(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|error| fail(format!("frame cannot be encoded as PNG: {error}")))?;
+    Ok(out)
+}
+
+fn png_parts(encoded: &[u8]) -> Result<(Vec<u8>, Vec<Vec<u8>>)> {
+    if !encoded.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(fail("encoded frame lacks the PNG signature"));
+    }
+    let mut offset = 8;
+    let mut ihdr = None;
+    let mut idats = vec![];
+    while offset + 12 <= encoded.len() {
+        let len = u32::from_be_bytes(encoded[offset..offset + 4].try_into().unwrap()) as usize;
+        let end = offset + 12 + len;
+        if end > encoded.len() {
+            return Err(fail("encoded frame has a truncated PNG chunk"));
+        }
+        let kind = &encoded[offset + 4..offset + 8];
+        let data = &encoded[offset + 8..offset + 8 + len];
+        if kind == b"IHDR" {
+            ihdr = Some(encoded[offset..end].to_vec());
+        } else if kind == b"IDAT" {
+            idats.push(data.to_vec());
+        }
+        offset = end;
+    }
+    match (ihdr, idats.is_empty()) {
+        (Some(ihdr), false) => Ok((ihdr, idats)),
+        _ => Err(fail("encoded frame lacks PNG image data")),
+    }
+}
+
+fn write_png_chunk<W: Write>(out: &mut W, kind: &[u8; 4], data: &[u8]) -> Result<()> {
+    out.write_all(&(data.len() as u32).to_be_bytes())?;
+    out.write_all(kind)?;
+    out.write_all(data)?;
+    let mut crc = crc32fast::Hasher::new();
+    crc.update(kind);
+    crc.update(data);
+    out.write_all(&crc.finalize().to_be_bytes())?;
+    Ok(())
+}
+
+fn frame_control(sequence: u32, canvas: (u32, u32), delay_ms: u16) -> [u8; 26] {
+    let mut out = [0u8; 26];
+    out[0..4].copy_from_slice(&sequence.to_be_bytes());
+    out[4..8].copy_from_slice(&canvas.0.to_be_bytes());
+    out[8..12].copy_from_slice(&canvas.1.to_be_bytes());
+    out[20..22].copy_from_slice(&delay_ms.to_be_bytes());
+    out[22..24].copy_from_slice(&1000u16.to_be_bytes());
+    out
+}
+
 fn validate_artifact(meta: &ArtifactMeta) -> Result<()> {
     if meta.kind.len() > 64
         || meta.name.is_empty()
@@ -469,7 +788,15 @@ fn validate_artifact(meta: &ArtifactMeta) -> Result<()> {
     }
     if !matches!(
         meta.kind.as_str(),
-        "screenshot" | "video" | "trace" | "test-report" | "stdout" | "stderr" | "file" | "other"
+        "screenshot"
+            | "thumbnail"
+            | "video"
+            | "trace"
+            | "test-report"
+            | "stdout"
+            | "stderr"
+            | "file"
+            | "other"
     ) {
         return Err(fail("unknown artifact kind"));
     }
@@ -719,8 +1046,26 @@ mod tests {
         }
     }
 
+    fn solid_png(red: u8, green: u8, blue: u8) -> Vec<u8> {
+        let image = RgbaImage::from_fn(16, 16, |_, _| image::Rgba([red, green, blue, 255]));
+        encode_png(&image).unwrap()
+    }
+
+    fn screenshot(call: &str, data: &[u8]) -> (ArtifactMeta, u64) {
+        (
+            ArtifactMeta {
+                kind: "screenshot".into(),
+                name: format!("{call}.png"),
+                mime_type: "image/png".into(),
+                call_id: call.into(),
+                source: Value::Null,
+            },
+            data.len() as u64,
+        )
+    }
+
     #[test]
-    fn records_streams_artifacts_events_and_final_manifest() {
+    fn records_streams_artifacts_events_visual_media_and_final_manifest() {
         let dir = tempdir("record").join("exec-1");
         let mut recorder = Recorder::create(&dir, meta()).unwrap();
         recorder.stream("stdout", b"hello\n").unwrap();
@@ -728,39 +1073,54 @@ mod tests {
         recorder
             .event("engine", json!({"type":"agent_start"}), 10)
             .unwrap();
-        let id = recorder
-            .artifact(
-                ArtifactMeta {
-                    kind: "screenshot".into(),
-                    name: "screen.png".into(),
-                    mime_type: "image/png".into(),
-                    call_id: "call".into(),
-                    source: json!({"url":"https://example.test"}),
-                },
-                4,
-                &b"png!"[..],
-            )
-            .unwrap();
-        assert_eq!(64, id.len());
-        let duplicate = recorder
-            .artifact(
-                ArtifactMeta {
-                    kind: "screenshot".into(),
-                    name: "again.png".into(),
-                    mime_type: "image/png".into(),
-                    call_id: "call2".into(),
-                    source: Value::Null,
-                },
-                4,
-                &b"png!"[..],
-            )
-            .unwrap();
-        assert_eq!(id, duplicate);
+        let red = solid_png(255, 0, 0);
+        let blue = solid_png(0, 0, 255);
+        let mut ids = vec![];
+        for (call, data) in [
+            ("call-red", &red),
+            ("call-blue", &blue),
+            ("call-red-again", &red),
+            ("call-red-duplicate", &red),
+        ] {
+            let (meta, bytes) = screenshot(call, data);
+            ids.push(recorder.artifact(meta, bytes, &data[..]).unwrap());
+        }
+        assert_eq!(64, ids[0].len());
+        assert_eq!(ids[0], ids[2]);
+        assert_eq!(ids[0], ids[3]);
+        assert_ne!(ids[0], ids[1]);
         let manifest = recorder.finish("complete", Some(0), None).unwrap();
-        assert_eq!(1, manifest.artifacts.len());
-        assert_eq!(3, manifest.events["count"]);
         assert!(dir.join("manifest.json").is_file());
-        assert!(dir.join("blobs").join(&id[..2]).join(&id).is_file());
+        assert!(dir.join("blobs").join(&ids[0][..2]).join(&ids[0]).is_file());
+        let count = |kind: &str| {
+            manifest
+                .artifacts
+                .iter()
+                .filter(|item| item.kind == kind)
+                .count()
+        };
+        assert_eq!(2, count("screenshot"));
+        assert_eq!(2, count("thumbnail"));
+        assert_eq!(1, count("video"));
+        let video = manifest
+            .artifacts
+            .iter()
+            .find(|item| item.kind == "video")
+            .unwrap();
+        assert_eq!(1, video.source["compressedFrames"]);
+        let video_bytes = fs::read(dir.join(&video.path)).unwrap();
+        assert!(video_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(video_bytes.windows(4).any(|chunk| chunk == b"acTL"));
+        assert!(video_bytes.windows(4).any(|chunk| chunk == b"fdAT"));
+        let events = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+        let visual = events
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|event| event["type"] == "visual_frame")
+            .collect::<Vec<_>>();
+        assert_eq!(4, visual.len());
+        assert!(visual.iter().any(|event| event["data"]["changed"] == false));
+        assert_eq!(13, manifest.events["count"]);
         let stored: Value =
             serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
         assert_eq!("persona-evidence/v1", stored["schema"]);

@@ -10,6 +10,8 @@ The first production slice records:
 - ordered engine events with monotonic sequence numbers and timestamps;
 - process diagnostics on stderr;
 - screenshots returned by browser/desktop tools as binary artifacts;
+- a thumbnail, visual-change measurement and keyframe comparison for each decoded screenshot;
+- an animated PNG session recording assembled from changed visual keyframes, with unchanged periods compressed into frame delays;
 - a trace artifact for each product/computer tool result;
 - content hashes, sizes, artifact references, runtime metadata and explicit verification limitations.
 
@@ -19,7 +21,7 @@ The target slices add continuous adaptive video, test-report discovery, workspac
 
 ### Ownership
 
-- `crates/persona-evidence` (Rust): evidence recorder process, binary framing protocol, stream and artifact writes, content addressing, deduplication, atomic manifest creation, interrupted-recovery and retention garbage collection.
+- `crates/persona-evidence` (Rust): evidence recorder process, binary framing protocol, stream and artifact writes, content addressing, deduplication, visual comparison, thumbnail generation, inactivity-compressed animated session rendering, atomic manifest creation, interrupted-recovery and retention garbage collection.
 - `internal/evidence` (Go): recorder discovery and lifecycle, versioned IPC client, per-task active registry, product/native tool result capture, and the handoff from engine diagnostics into the recorder.
 - `internal/agent` (Go): execution identity, task lifecycle, engine events, cancellation status and final validation status.
 - `internal/computers` / `internal/controller` (Go): work-computer identity, runtime capabilities and Kiri/Docker-compatible container metadata.
@@ -102,16 +104,16 @@ The implementation must measure CPU, RAM, I/O and storage with evidence on and o
 1. Land the Rust recorder, content-addressed storage, recovery, retention, Go orchestration, engine diagnostics, tool screenshots and trace artifacts.
 2. Expose exact Kiri container ID and image digest through the controller capability layer and remove the manifest limitation.
 3. Export evidence references through the existing artifact/file delivery path and render them in chat.
-4. Add adaptive frame recording by reusing Cua/browser capture, including visual-change detection, inactivity compression and hardware encoding with software fallback.
+4. Add continuous adaptive frame capture by reusing Cua/browser capture, hardware video encoding with software fallback and richer visual timelines. The current slice already renders event-supplied screenshot keyframes as animated PNG evidence.
 5. Capture stdout/stderr of model-invoked shell commands as structured streams, collect test reports and workspace/git state, then add performance benchmarks.
 
 ## Test plan
 
-- Rust unit tests: stream/artifact/event persistence, deduplication, manifest schema, path traversal rejection, interruption recovery and GC.
+- Rust unit tests: stream/artifact/event persistence, deduplication, manifest schema, thumbnail/visual-change/APNG rendering, path traversal rejection, interruption recovery and GC.
 - Go integration tests: launch the real Rust binary, write stream/event/artifact frames, finalize and validate manifest hashes and active-recorder cleanup.
 - Existing Go tests for agent, Pi engine and service composition must remain green.
 - Container image tests inspect that `persona` and `persona-evidence` are present in the Kiri work image and service image.
 - Kiri acceptance on a Linux-capable machine: execute a real browser task, verify screenshot artifacts, raw events, manifest hashes and evidence survival after container rebuild.
 - Performance acceptance: compare baseline and evidence-enabled executions and record CPU/RAM/I/O/storage overhead.
 
-Current slice limitation: continuous video capture and exact Kiri image digest/container identity are not complete unless the manifest omits the corresponding limitation.
+Current slice limitation: continuous independent frame capture and exact Kiri image digest/container identity are not complete unless the manifest omits the corresponding limitation. Animated session evidence is currently assembled from screenshots emitted by existing Cua/browser tool paths.
