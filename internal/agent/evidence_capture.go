@@ -52,10 +52,10 @@ func (c *evidenceCapture) close() {
 func observeScreen(ctx context.Context, target computer.Target, capabilities map[string]bool) (string, computer.Observation, error) {
 	var last error
 	services := []string{}
-	// desktopService is only the user's enablement; desktop is the prepared
-	// capability. An enabled service without a driver must not hide the browser
-	// fallback behind repeated startup failures.
-	if capabilities == nil || (capabilities["desktopService"] && capabilities["desktop"]) {
+	// Desktop preparation is dynamic: the catalog capability describes the
+	// computer, not whether this Bot's driver can start now. A failed desktop
+	// probe still falls through to the browser fallback below.
+	if capabilities == nil || capabilities["desktopService"] {
 		services = append(services, "desktop")
 	}
 	if capabilities == nil || capabilities["browserService"] {
