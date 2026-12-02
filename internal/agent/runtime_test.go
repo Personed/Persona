@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -757,5 +758,74 @@ func TestRecordCommandEvidenceStoresSeparatedOutput(t *testing.T) {
 	}
 	if !strings.Contains(string(rawEvents), `"command_end"`) || !strings.Contains(string(rawEvents), `"exitCode":0`) || !strings.Contains(string(rawEvents), `"outputSeparation":true`) {
 		t.Fatalf("command completion evidence incomplete: %s", rawEvents)
+	}
+}
+
+type captureTarget struct {
+	stageTargetStub
+	data  []byte
+	calls int
+}
+
+type stageTargetStub struct{}
+
+func (stageTargetStub) Info(context.Context) (computer.Info, error) {
+	return computer.Info{OS: "linux"}, nil
+}
+func (stageTargetStub) Start(context.Context, computer.Command) (computer.Process, error) {
+	return nil, errors.New("not implemented")
+}
+func (stageTargetStub) Stat(context.Context, string) (computer.FileInfo, error) {
+	return computer.FileInfo{}, errors.New("not implemented")
+}
+func (stageTargetStub) ReadFile(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("not implemented")
+}
+func (stageTargetStub) WriteFile(context.Context, string, io.Reader) error { return nil }
+func (stageTargetStub) Execute(context.Context, computer.Action) (computer.Observation, error) {
+	return computer.Observation{}, errors.New("not implemented")
+}
+func (stageTargetStub) Observe(context.Context, string) (computer.Observation, error) {
+	return computer.Observation{}, errors.New("not implemented")
+}
+func (stageTargetStub) Close() error { return nil }
+
+func (t *captureTarget) Observe(context.Context, string) (computer.Observation, error) {
+	t.calls++
+	return computer.Observation{Screenshot: &computer.Screenshot{MimeType: "image/png", Data: t.data, Width: 1, Height: 1, Scale: 1}}, nil
+}
+
+func TestEvidenceCaptureRecordsIndependentFrames(t *testing.T) {
+	if evidence.DiscoverProgram() == "" {
+		t.Skip("persona-evidence binary is not built")
+	}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := evidence.NewService(t.TempDir(), "")
+	recording, err := service.Start(context.Background(), evidence.ExecutionMeta{BotID: 1, TaskID: 4, Runtime: evidence.RuntimeInfo{Kind: "process"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &captureTarget{data: png}
+	capture := startEvidenceCapture(target, recording)
+	deadline := time.Now().Add(2 * time.Second)
+	for target.calls == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	capture.close()
+	if target.calls == 0 {
+		t.Fatal("work computer was not independently observed")
+	}
+	if err := recording.Finish("complete", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := evidence.ReadManifest(recording.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(manifest.Artifacts, func(artifact evidence.ArtifactRecord) bool { return artifact.Kind == "screenshot" }) {
+		t.Fatalf("captured frame missing: %+v", manifest.Artifacts)
 	}
 }
