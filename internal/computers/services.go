@@ -2,6 +2,7 @@ package computers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -202,9 +203,41 @@ func (s *services) closeService(ctx context.Context, recordID string, botID int6
 		return
 	}
 	dir := s.c.target(*record).workDir(botID)
+	close := func(closeCtx context.Context) error {
+		_, err := (*cached).ComputerRequest(closeCtx, worker.ComputerInput{Action: "close", Service: service, Dir: dir})
+		return err
+	}
 	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	_, _ = (*cached).ComputerRequest(closeCtx, worker.ComputerInput{Action: "close", Service: service, Dir: dir})
+	err = close(closeCtx)
+	cancel()
+	if workerErrorCode(err) != "COMPUTER_BUSY" {
+		return
+	}
+	// A browser action can hold its lane for almost two minutes. Disabling the
+	// service is already committed, so retire the driver as soon as that action
+	// settles instead of leaving it open indefinitely.
+	go func() {
+		retryCtx, cancel := context.WithTimeout(context.Background(), 135*time.Second)
+		defer cancel()
+		for {
+			select {
+			case <-retryCtx.Done():
+				return
+			case <-time.After(200 * time.Millisecond):
+			}
+			if err := close(retryCtx); workerErrorCode(err) != "COMPUTER_BUSY" {
+				return
+			}
+		}
+	}()
+}
+
+func workerErrorCode(err error) string {
+	var wire *worker.Error
+	if errors.As(err, &wire) {
+		return wire.Code
+	}
+	return ""
 }
 
 // closeRecord ends every worker for the record (disable/close, services.ts
