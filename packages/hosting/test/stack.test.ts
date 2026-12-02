@@ -255,3 +255,66 @@ test("an aborted choice does not start a service or prepare a replacement", asyn
   await stack.stop();
   expect(run).not.toHaveBeenCalled();
 });
+
+test("upgrades an inactive desktop worker template without replacing the profile or data", async () => {
+  const { directory, run, ready } = await fixture();
+  const signal = new AbortController().signal;
+  const legacy = new LocalStack(
+    directory,
+    { ...release, workImage: "persona-workspace:3" },
+    run,
+    ready,
+  );
+  const first = await legacy.start(() => {}, signal);
+  await legacy.stop();
+  const controller = join(directory, "controller.json");
+  const old = JSON.parse(await readFile(controller, "utf8"));
+  const retained = join(directory, "data", "retained.txt");
+  await writeFile(retained, "keep");
+  const updated = new LocalStack(
+    directory,
+    { ...release, workImage: "persona-workspace:4" },
+    run,
+    ready,
+  );
+  expect(await updated.start(() => {}, signal)).toEqual(first);
+  expect(JSON.parse(await readFile(controller, "utf8"))).toEqual({
+    ...old,
+    computer: { ...old.computer, image: "persona-workspace:4" },
+  });
+  expect(await readFile(retained, "utf8")).toBe("keep");
+  await updated.stop();
+});
+
+test("a legacy container blocks the worker template upgrade without destructive actions", async () => {
+  const { directory, run, ready } = await fixture();
+  const signal = new AbortController().signal;
+  const legacy = new LocalStack(
+    directory,
+    { ...release, workImage: "persona-workspace:3" },
+    run,
+    ready,
+  );
+  await legacy.start(() => {}, signal);
+  await legacy.stop();
+  const controller = join(directory, "controller.json");
+  const old = await readFile(controller, "utf8");
+  run.mockImplementation(async (_command, args) =>
+    args[0] === "info"
+      ? '"linux"'
+      : args.includes("ancestor=persona-workspace:3")
+        ? "abc123"
+        : "",
+  );
+  const updated = new LocalStack(
+    directory,
+    { ...release, workImage: "persona-workspace:4" },
+    run,
+    ready,
+  );
+  await expect(updated.start(() => {}, signal)).rejects.toThrow(
+    "contêineres da versão anterior",
+  );
+  expect(await readFile(controller, "utf8")).toBe(old);
+  expect(run.mock.calls.some(([, args]) => args.includes("rm"))).toBe(false);
+});

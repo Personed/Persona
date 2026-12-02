@@ -20,6 +20,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Test installed Kiri runtime
         run: node --test apps/desktop/src-tauri/docker-runtime-package.test.mjs apps/desktop/src-tauri/docker-service.test.mjs
+      - run: pnpm test packages/hosting/test/stack.test.ts
       - run: go build -o "$env:RUNNER_TEMP/persona.exe" ./cmd/persona
       - run: rustup toolchain install 1.95.0 --profile minimal
       - run: cargo +1.95.0 fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked

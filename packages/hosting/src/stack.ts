@@ -109,7 +109,7 @@ export class LocalStack {
       signal,
       timeout: 30_000,
     });
-    const stack = await this.prepare();
+    const stack = await this.prepare(signal);
     signal.throwIfAborted();
     progress({
       phase: "image",
@@ -203,7 +203,7 @@ export class LocalStack {
     }
   }
 
-  private async prepare() {
+  private async prepare(signal: AbortSignal) {
     await mkdir(join(this.directory, "data"), { recursive: true, mode: 0o700 });
     const filename = join(this.directory, "stack.json");
     let stack: z.infer<typeof stackSchema>;
@@ -260,6 +260,63 @@ export class LocalStack {
         computer: template,
       });
       await writeConfiguration(configFile, config);
+    }
+    if (
+      this.engine === "kiri" &&
+      this.release.workImage === "persona-workspace:4"
+    ) {
+      const path = join(this.directory, "controller.json");
+      const controller: unknown = JSON.parse(await readFile(path, "utf8"));
+      const template = z
+        .object({
+          computer: z
+            .object({
+              kind: z.literal("docker"),
+              id: z.string().regex(/^team-[a-f0-9]{12}$/),
+              image: z.literal("persona-workspace:3"),
+              volume: z.string(),
+            })
+            .passthrough(),
+        })
+        .passthrough()
+        .safeParse(controller);
+      if (template.success) {
+        const computer = template.data.computer;
+        const work = config.workComputer as
+          | { kind?: unknown; id?: unknown; endpoint?: unknown }
+          | undefined;
+        if (
+          work?.kind !== "controller" ||
+          work.id !== computer.id ||
+          work.endpoint !== "http://controller:4311" ||
+          computer.volume !== `persona-${computer.id}-work`
+        ) {
+          throw new Error(
+            "A atualização do computador isolado não reconheceu o perfil anterior.",
+          );
+        }
+        const previous = await this.execute(
+          this.engine,
+          [
+            "ps",
+            "--all",
+            "--filter",
+            "ancestor=persona-workspace:3",
+            "--quiet",
+          ],
+          { signal, timeout: 30_000 },
+        );
+        if (previous.trim()) {
+          throw new Error(
+            "O Kiri ainda tem contêineres da versão anterior. Nenhum dado foi alterado.",
+          );
+        }
+        signal.throwIfAborted();
+        await writeConfiguration(path, {
+          ...template.data,
+          computer: { ...computer, image: this.release.workImage },
+        });
+      }
     }
     if (relocated) {
       config.port = stack.port;
