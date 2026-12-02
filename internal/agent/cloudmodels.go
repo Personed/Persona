@@ -48,6 +48,7 @@ type CloudModels struct {
 	refresh    map[string]bool
 }
 
+// NewCloudModels loads Pi's embedded cloud provider catalog.
 func NewCloudModels(configured CredentialConfigured) (*CloudModels, error) {
 	var catalog cloudCatalog
 	if err := json.Unmarshal(cloudCatalogJSON, &catalog); err != nil {
@@ -135,6 +136,7 @@ func (m *CloudModels) Providers(context.Context) ([]Provider, error) {
 	return out, nil
 }
 
+// Configured reports whether a cloud provider has complete credentials.
 func (m *CloudModels) Configured(ctx context.Context, providerID string) (bool, error) {
 	provider := m.provider(providerID)
 	if provider == nil {
@@ -169,6 +171,7 @@ type CompositeModels struct {
 	registries []Models
 }
 
+// NewCompositeModels combines model registries in priority order.
 func NewCompositeModels(registries ...Models) *CompositeModels {
 	out := make([]Models, 0, len(registries))
 	for _, registry := range registries {
@@ -179,6 +182,7 @@ func NewCompositeModels(registries ...Models) *CompositeModels {
 	return &CompositeModels{registries: out}
 }
 
+// Available lists configured models from every registry.
 func (m *CompositeModels) Available(ctx context.Context, provider string) ([]Model, error) {
 	out := []Model{}
 	for _, registry := range m.registries {
@@ -191,6 +195,7 @@ func (m *CompositeModels) Available(ctx context.Context, provider string) ([]Mod
 	return out, nil
 }
 
+// Providers lists unique providers from every registry.
 func (m *CompositeModels) Providers(ctx context.Context) ([]Provider, error) {
 	out := []Provider{}
 	seen := map[string]bool{}
@@ -210,6 +215,7 @@ func (m *CompositeModels) Providers(ctx context.Context) ([]Provider, error) {
 	return out, nil
 }
 
+// Configured reports whether any registry has provider credentials.
 func (m *CompositeModels) Configured(ctx context.Context, provider string) (bool, error) {
 	for _, registry := range m.registries {
 		configured, err := registry.Configured(ctx, provider)
@@ -220,6 +226,7 @@ func (m *CompositeModels) Configured(ctx context.Context, provider string) (bool
 	return false, nil
 }
 
+// Refresh validates and refreshes a provider in every registry.
 func (m *CompositeModels) Refresh(ctx context.Context, provider string) error {
 	providers, err := m.Providers(ctx)
 	if err != nil {

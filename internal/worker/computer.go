@@ -559,7 +559,8 @@ func browserCLI(ctx context.Context, config *MCPConfig, args ...string) ([]byte,
 			_ = killTree(cmd.Process.Pid)
 		}
 		select {
-		case <-done:
+		case waitErr := <-done:
+			_ = waitErr
 		case <-time.After(2 * time.Second):
 			return nil, ctx.Err()
 		}

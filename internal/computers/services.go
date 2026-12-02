@@ -21,7 +21,6 @@ import (
 // per Bot; the desktop is shared (bot 0).
 type serviceKey struct {
 	service string
-	botID   int64
 }
 
 func keyFor(recordID string) serviceKey {
@@ -204,12 +203,12 @@ func (s *services) closeService(ctx context.Context, recordID string, botID int6
 		return
 	}
 	dir := s.c.target(*record).workDir(botID)
-	close := func(closeCtx context.Context) error {
+	closeOnce := func(closeCtx context.Context) error {
 		_, err := (*cached).ComputerRequest(closeCtx, worker.ComputerInput{Action: "close", Service: service, Dir: dir})
 		return err
 	}
 	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	err = close(closeCtx)
+	err = closeOnce(closeCtx)
 	cancel()
 	if workerErrorCode(err) != "COMPUTER_BUSY" {
 		return
@@ -226,7 +225,7 @@ func (s *services) closeService(ctx context.Context, recordID string, botID int6
 				return
 			case <-time.After(200 * time.Millisecond):
 			}
-			if err := close(retryCtx); workerErrorCode(err) != "COMPUTER_BUSY" {
+			if err := closeOnce(retryCtx); workerErrorCode(err) != "COMPUTER_BUSY" {
 				return
 			}
 		}

@@ -751,7 +751,6 @@ func (c *Client) ObserveInDir(ctx context.Context, dir, service string) (compute
 	return c.Act(ctx, ComputerCall{Dir: dir, Action: computer.Action{Service: service, Name: name}})
 }
 
-// Close ends the connection. The worker then kills every program it started.
 // Lost reports whether the worker connection has ended or is closing. Cached
 // callers must discard a lost client and dial again rather than reuse handles.
 func (c *Client) Lost() bool {
@@ -766,6 +765,7 @@ func (c *Client) Lost() bool {
 	}
 }
 
+// Close ends the connection. The worker then kills every program it started.
 func (c *Client) Close() error {
 	if c.closed.Swap(true) {
 		return nil
