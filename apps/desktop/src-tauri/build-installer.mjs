@@ -108,6 +108,8 @@ const config = JSON.parse(
 );
 config.bundle.resources = { [`${stage}/`]: "./" };
 await mkdir(join(base, "target"), { recursive: true });
+// Tauri checks frontendDist before Cargo generates the setup assets.
+await mkdir(join(base, "target", "setup-assets"), { recursive: true });
 const configPath = join(base, "target", "installer-config.json");
 await writeFile(configPath, JSON.stringify(config));
 const result = spawnSync(
