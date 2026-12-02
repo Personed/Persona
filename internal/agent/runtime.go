@@ -127,16 +127,21 @@ func (r *Runtime) Native() bool { return r.native }
 
 func (r *Runtime) ms() int64 { return r.now().UnixMilli() }
 
-// workspaceGitCommit records the exact workspace revision when it is a Git checkout.
 // recordTestReports stores small common test-report files produced in the workspace.
-func recordTestReports(recorder *evidence.Recording, root string) {
+func recordTestReports(recorder *evidence.Recording, root string, since time.Time) {
 	if recorder == nil || root == "" {
 		return
 	}
 	reports := 0
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || reports >= 8 {
+		if reports >= 8 {
 			return filepath.SkipAll
+		}
+		if err != nil {
+			if entry != nil && entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		name := entry.Name()
 		if entry.IsDir() {
@@ -155,7 +160,7 @@ func recordTestReports(recorder *evidence.Recording, root string) {
 			return nil
 		}
 		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 {
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 || info.ModTime().Before(since) {
 			return nil
 		}
 		data, err := os.ReadFile(path)
@@ -173,13 +178,18 @@ func recordTestReports(recorder *evidence.Recording, root string) {
 			mime = "text/plain"
 		}
 		source, _ := json.Marshal(map[string]any{"workspacePath": filepath.ToSlash(relative)})
-		if recorder.Artifact(evidence.ArtifactMeta{Kind: "test-report", Name: strings.ReplaceAll(filepath.ToSlash(relative), "/", "-"), MimeType: mime, Source: source}, data) == nil {
+		ext := filepath.Ext(name)
+		if ext == "" {
+			ext = ".txt"
+		}
+		if recorder.Artifact(evidence.ArtifactMeta{Kind: "test-report", Name: fmt.Sprintf("test-report-%d%s", reports, ext), MimeType: mime, Source: source}, data) == nil {
 			reports++
 		}
 		return nil
 	})
 }
 
+// workspaceGitCommit records the exact workspace revision when it is a Git checkout.
 func workspaceGitCommit(ctx context.Context, dir string) string {
 	if dir == "" {
 		return ""
@@ -831,6 +841,10 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 			}
 		}
 		limitations := []string{}
+		remoteWorkspace := workComputer != nil && workComputer.Kind != "process"
+		if remoteWorkspace {
+			limitations = append(limitations, "test report collection inside the work computer is not yet implemented")
+		}
 		if workComputer != nil && workComputer.Kind != "process" {
 			if workComputer.ContainerID == "" {
 				limitations = append(limitations, "container identity is not exposed by the Kiri compatibility layer")
@@ -843,6 +857,7 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 			return err.Error()
 		}
 		if recorder != nil {
+			startedAt := time.Now()
 			defer func() {
 				status := "complete"
 				if failure != "" {
@@ -851,7 +866,9 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 						status = "cancelled"
 					}
 				}
-				recordTestReports(recorder, options.WorkDir)
+				if !remoteWorkspace {
+					recordTestReports(recorder, options.WorkDir, startedAt)
+				}
 				if err := recorder.Finish(status, nil, failure); err == nil && r.evidenceDone != nil {
 					_ = r.evidenceDone(context.WithoutCancel(ctx), bot, task, recorder.Dir())
 				}
