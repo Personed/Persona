@@ -466,7 +466,6 @@ func writeTools(stateDir string, botID int64, o engine.SessionOptions) (string, 
 
 func toolsData(o engine.SessionOptions) ([]byte, error) {
 	return json.Marshal(map[string]any{
-		"url":                 o.Env["PERSONA_PI_MCP_URL"],
 		"tools":               o.Tools,
 		"servers":             []any{},
 		"sequentialFileTools": true,

@@ -383,10 +383,10 @@ func TestWriteToolsFile(t *testing.T) {
 	}
 	data, _ := os.ReadFile(path)
 	var file struct {
-		URL   string            `json:"url"`
+		URL   *string           `json:"url"`
 		Tools []engine.ToolSpec `json:"tools"`
 	}
-	if json.Unmarshal(data, &file) != nil || file.URL != "http://127.0.0.1:9/mcp" || len(file.Tools) != 1 || file.Tools[0].Name != "memory_search" {
+	if json.Unmarshal(data, &file) != nil || file.URL != nil || len(file.Tools) != 1 || file.Tools[0].Name != "memory_search" {
 		t.Fatalf("tools file %s", data)
 	}
 }
@@ -466,7 +466,7 @@ func TestPrepareRemoteLaunchStagesInputsOnWorkComputer(t *testing.T) {
 		t.Fatalf("staged file contents missing: %+v", target.files)
 	}
 	var manifest struct {
-		URL   string `json:"url"`
+		URL   *string `json:"url"`
 		Tools []struct {
 			Name string `json:"name"`
 		} `json:"tools"`
@@ -474,7 +474,7 @@ func TestPrepareRemoteLaunchStagesInputsOnWorkComputer(t *testing.T) {
 	if err := json.Unmarshal(target.files[filepath.ToSlash(toolsPath)], &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.URL != options.Env["PERSONA_PI_MCP_URL"] || len(manifest.Tools) != 1 || manifest.Tools[0].Name != "memory_write" {
+	if manifest.URL != nil || len(manifest.Tools) != 1 || manifest.Tools[0].Name != "memory_write" {
 		t.Fatalf("remote tool manifest incorrect: %+v", manifest)
 	}
 	if _, ok := target.files["/home/persona/.persona/pi/bots/1/sessions/.keep"]; !ok {
