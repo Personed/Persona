@@ -665,7 +665,10 @@ func (c *Client) start(ctx context.Context, op string, args any, command compute
 	select {
 	case <-p.started:
 	case <-p.done:
-		return nil, p.err
+		if p.err != nil {
+			return nil, p.err
+		}
+		return p, nil
 	case <-ctx.Done():
 		_ = p.Kill()
 		<-p.done
