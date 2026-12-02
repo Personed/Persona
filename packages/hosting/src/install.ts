@@ -4,13 +4,27 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { Agent, request } from "node:http";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { ensureDockerPath } from "@persona/agent/computer/docker-path";
+import {
+  ensureDockerPath,
+  ensureKiriPath,
+} from "@persona/agent/computer/docker-path";
 import { computerSchema } from "@persona/agent/config";
 import { z } from "zod";
 
 export { ensureDockerPath };
 
-ensureDockerPath();
+export type ContainerEngine = "kiri" | "docker";
+
+function selectedEngine(engine?: ContainerEngine): ContainerEngine {
+  return (
+    engine ??
+    (process.env.PERSONA_CONTAINER_ENGINE_CLIENT === "docker"
+      ? "docker"
+      : "kiri")
+  );
+}
+
+ensureKiriPath();
 
 export type InstallProgress = { phase: string; message: string };
 export const releaseSchema = z
@@ -58,7 +72,8 @@ export async function runCommand(
     timeout?: number;
   } = {},
 ) {
-  ensureDockerPath();
+  if (command === "kiri") ensureKiriPath();
+  else ensureDockerPath();
   return new Promise<string>((resolve, reject) => {
     const child = spawn(command, args, {
       ...options,
@@ -155,29 +170,28 @@ export async function prepareWorkImages(
   progress: (value: InstallProgress) => void,
   signal?: AbortSignal,
   execute: typeof runCommand = runCommand,
+  engine?: ContainerEngine,
 ) {
-  ensureDockerPath();
+  const cli = selectedEngine(engine);
+  if (cli === "kiri") ensureKiriPath();
+  else ensureDockerPath();
   const stage = (phase: string, message: string) => {
     signal?.throwIfAborted();
     progress({ phase, message });
   };
-  stage("checking", "Verificando o Docker e permissões de diretório…");
-  const system = await execute(
-    "docker",
-    ["info", "--format", "{{json .OSType}}"],
-    {
-      signal,
-      timeout: 30_000,
-    },
-  ).catch(() => {
+  stage("checking", "Verificando o Kiri e as permissões…");
+  const system = await execute(cli, ["info", "--format", "{{json .OSType}}"], {
+    signal,
+    timeout: 30_000,
+  }).catch(() => {
     signal?.throwIfAborted();
     throw new Error(
-      "Não foi possível conectar ao Docker. Instale e inicie o Docker Desktop e tente novamente.",
+      "Não foi possível conectar ao Kiri. Instale e inicie o Kiri e tente novamente.",
     );
   });
   if (JSON.parse(system) !== "linux")
-    throw new Error("Alterne o Docker para o modo de contêineres Linux.");
-  stage("image", "Preparando imagens de trabalho Linux…");
+    throw new Error("O Kiri precisa executar imagens Linux.");
+  stage("image", "Preparando imagens Kiri para os ambientes de trabalho…");
   for (const { image, build } of [
     { image: release.workImage, build: release.workBuild },
     ...(release.proxyImage
@@ -185,7 +199,7 @@ export async function prepareWorkImages(
       : []),
   ]) {
     try {
-      await execute("docker", ["image", "inspect", image], {
+      await execute(cli, ["image", "inspect", image], {
         signal,
         timeout: 30_000,
       });
@@ -193,7 +207,7 @@ export async function prepareWorkImages(
       signal?.throwIfAborted();
       if (build)
         await execute(
-          "docker",
+          cli,
           [
             "build",
             "-f",
@@ -205,7 +219,7 @@ export async function prepareWorkImages(
           { signal, timeout: 20 * 60_000 },
         );
       else
-        await execute("docker", ["pull", image], {
+        await execute(cli, ["pull", image], {
           signal,
           timeout: 20 * 60_000,
         });

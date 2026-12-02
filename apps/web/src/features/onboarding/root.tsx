@@ -39,7 +39,9 @@ export function Onboarding({
     ]);
     const next: Setup = {
       botId: bot.id,
-      computer: Boolean(binding.computer?.authorized),
+      computer: Boolean(
+        binding.computer?.authorized && binding.computer.state === "running",
+      ),
       binding,
       canIsolate: location.canIsolate,
       deployment: location.deployment,
@@ -98,13 +100,19 @@ export function Onboarding({
                   canIsolate={setup.canIsolate}
                   deployment={setup.deployment}
                   initialComputer={setup.binding.computer}
+                  autoPrepare={
+                    computer &&
+                    setup.canIsolate &&
+                    setup.binding.computerId === null &&
+                    setup.binding.revision === 0
+                  }
                   onReady={advance}
                 />
               </div>
               {step === 1 && (
                 <ModelSetup
                   botId={setup.botId}
-                  onBack={() => setStep(0)}
+                  onBack={setup.canIsolate ? undefined : () => setStep(0)}
                   onReady={() =>
                     void refresh()
                       .then((next) => {

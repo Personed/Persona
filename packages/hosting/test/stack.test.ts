@@ -64,7 +64,12 @@ test("container hosting starts only on selection and resumes its owned installat
   ).toBe(false);
   expect(
     spec.services.controller.volumes.some(
-      (item: { source: string }) => item.source === "/var/run/docker.sock",
+      (item: { source: string; target: string }) =>
+        item.source ===
+          (process.platform === "win32"
+            ? "/var/run/docker.sock"
+            : "/run/kiri/docker.sock") &&
+        item.target === "/var/run/docker.sock",
     ),
   ).toBe(true);
   await stack.stop();
@@ -154,7 +159,7 @@ test("unconfirmed cleanup after startup failure blocks reuse until stop is verif
   const calls = run.mock.calls.length;
   await expect(
     stack.start(() => {}, new AbortController().signal),
-  ).rejects.toThrow("estado do ambiente Docker é incerto");
+  ).rejects.toThrow("estado do ambiente Kiri é incerto");
   expect(run).toHaveBeenCalledTimes(calls);
 
   await stack.stop();
@@ -179,7 +184,7 @@ test("stop verifies scoped Compose state and retains uncertainty while container
   const calls = run.mock.calls.length;
   await expect(
     stack.start(() => {}, new AbortController().signal),
-  ).rejects.toThrow("estado do ambiente Docker é incerto");
+  ).rejects.toThrow("estado do ambiente Kiri é incerto");
   expect(run).toHaveBeenCalledTimes(calls);
 
   running = false;
@@ -191,12 +196,10 @@ test("container observation requires both owned Compose services to be running",
   const { stack, run } = await fixture();
   run.mockImplementation(async (_command, args) => {
     if (args[0] === "compose" && args.includes("ps"))
-      return [
+      return JSON.stringify([
         { Service: "app", State: "running" },
         { Service: "controller", State: "running" },
-      ]
-        .map((value) => JSON.stringify(value))
-        .join("\n");
+      ]);
     return "";
   });
   expect(await stack.containersRunning()).toBe(true);

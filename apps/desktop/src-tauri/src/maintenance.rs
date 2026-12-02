@@ -73,26 +73,26 @@ fn selected_docker_profile(data: &std::path::Path) -> Result<std::path::PathBuf,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(data.join("pilot-docker-v1"));
         }
-        Err(_) => return Err("Seleção de perfil Docker indisponível.".into()),
+        Err(_) => return Err("Seleção de perfil Kiri indisponível.".into()),
         Ok(_) => no_links(&pointer)?,
     }
     let mut bytes = Vec::new();
     std::fs::File::open(pointer)
-        .map_err(|_| "Seleção de perfil Docker indisponível.")?
+        .map_err(|_| "Seleção de perfil Kiri indisponível.")?
         .take(257)
         .read_to_end(&mut bytes)
-        .map_err(|_| "Seleção de perfil Docker inválida.")?;
+        .map_err(|_| "Seleção de perfil Kiri inválida.")?;
     if bytes.len() > 256 {
-        return Err("Seleção de perfil Docker inválida.".into());
+        return Err("Seleção de perfil Kiri inválida.".into());
     }
     let value: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|_| "Seleção de perfil Docker inválida.")?;
+        serde_json::from_slice(&bytes).map_err(|_| "Seleção de perfil Kiri inválida.")?;
     let name = value["profile"]
         .as_str()
         .filter(|name| valid_docker_profile_name(name))
-        .ok_or("Nome de perfil Docker inválido.")?;
+        .ok_or("Nome de perfil Kiri inválido.")?;
     if value.as_object().is_none_or(|object| object.len() != 1) {
-        return Err("Seleção de perfil Docker inválida.".into());
+        return Err("Seleção de perfil Kiri inválida.".into());
     }
     Ok(data.join(name))
 }
@@ -111,7 +111,7 @@ fn docker_profile_lock(profile: &std::path::Path) -> Result<std::path::PathBuf, 
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|name| valid_docker_profile_name(name))
-        .ok_or("Nome de perfil Docker inválido.")?;
+        .ok_or("Nome de perfil Kiri inválido.")?;
     Ok(profile.with_file_name(format!("{name}.lock")))
 }
 
@@ -182,12 +182,12 @@ fn validate_docker_profile_paths(
     no_links(&profile)?;
     no_links(&profile.join("pilot-profile"))?;
     if std::fs::read(profile.join("pilot-profile"))
-        .map_err(|_| "Perfil Docker isolado não confirmado.")?
+        .map_err(|_| "Perfil Kiri isolado não confirmado.")?
         != b"persona-tauri-pilot-docker-v1\n"
     {
-        return Err("Perfil Docker isolado não confirmado.".into());
+        return Err("Perfil Kiri isolado não confirmado.".into());
     }
-    std::fs::canonicalize(profile).map_err(|_| "Perfil Docker isolado indisponível.".into())
+    std::fs::canonicalize(profile).map_err(|_| "Perfil Kiri isolado indisponível.".into())
 }
 
 pub fn validated_profile() -> Result<std::path::PathBuf, String> {
@@ -201,6 +201,35 @@ pub fn validated_profile() -> Result<std::path::PathBuf, String> {
         base.join("target/test-data")
     };
     validate_profile_paths(&base, &crate::layout::data(), &expected)
+}
+
+#[cfg(windows)]
+pub fn uses_kiri_profile() -> Result<bool, String> {
+    let directory = selected_docker_profile(&crate::layout::data())?;
+    let engine = directory.join("container-engine");
+    if engine.exists() {
+        no_links(&engine)?;
+        return match std::fs::read_to_string(engine).as_deref().map(str::trim) {
+            Ok("kiri") => Ok(true),
+            Ok("docker") => Ok(false),
+            _ => Err("Runtime do perfil inválido.".into()),
+        };
+    }
+    let compose = directory.join("compose.json");
+    if compose.exists() {
+        no_links(&compose)?;
+        let value: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(compose).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        return match value["services"]["controller"]["environment"]["PERSONA_CONTAINER_ENGINE"]
+            .as_str()
+        {
+            Some("kiri") => Ok(true),
+            None | Some("docker") => Ok(false),
+            _ => Err("Runtime do perfil inválido.".into()),
+        };
+    }
+    Ok(!directory.join("stack.json").exists())
 }
 
 pub fn validated_docker_profile() -> Result<std::path::PathBuf, String> {

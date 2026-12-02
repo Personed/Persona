@@ -75,7 +75,7 @@ fn main() {
             "setup_state",
             "setup_submit",
             "setup_cancel",
-            "setup_docker",
+            "setup_kiri",
             "desktop_state",
             "desktop_appearance",
             "desktop_menu",

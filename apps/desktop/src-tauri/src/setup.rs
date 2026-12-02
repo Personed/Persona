@@ -194,6 +194,7 @@ fn requested_local_runtime(value: &serde_json::Value) -> Option<&'static str> {
     }
     match value["runtime"].as_str() {
         Some("native") => Some("native"),
+        Some("kiri") => Some("docker"),
         Some("docker") => Some("docker"),
         _ => None,
     }
@@ -305,7 +306,7 @@ pub async fn setup_submit(
         let Some(runtime) = requested_local_runtime(&value) else {
             return Ok(serde_json::json!({
                 "ok": false,
-                "error": "Escolha execução nativa ou Docker para o ambiente local."
+                "error": "Escolha execução direta ou Kiri para o ambiente local."
             }));
         };
         runtime.to_string()
@@ -373,9 +374,12 @@ pub fn setup_cancel(
 }
 
 #[tauri::command]
-pub fn setup_docker(window: tauri::WebviewWindow) -> Result<(), String> {
+pub fn setup_kiri(window: tauri::WebviewWindow) -> Result<(), String> {
     check(&window)?;
-    Err("Instale e inicie o Docker Desktop e tente novamente.".into())
+    let url = Url::parse("https://github.com/libracoder/kiri/releases")
+        .map_err(|_| "Link de instalação do Kiri inválido.")?;
+    crate::remote::open_external(url);
+    Ok(())
 }
 
 pub fn progress(app: &tauri::AppHandle, phase: &str, message: &str) {
@@ -417,7 +421,7 @@ pub fn open(app: &tauri::AppHandle) -> tauri::Result<()> {
             })
             .on_page_load(move |window, payload| {
                 if auto_start && payload.event() == tauri::webview::PageLoadEvent::Finished {
-                    let _ = window.eval("document.querySelector('#setup').requestSubmit()");
+                    let _ = window.eval("document.querySelector('[name=runtime][value=native]').checked=true; document.querySelector('#setup').requestSubmit()");
                 }
             })
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
@@ -460,6 +464,13 @@ mod tests {
                 "runtime": "native"
             })),
             Some("native")
+        );
+        assert_eq!(
+            requested_local_runtime(&serde_json::json!({
+                "mode": "local",
+                "runtime": "kiri"
+            })),
+            Some("docker")
         );
         assert_eq!(
             requested_local_runtime(&serde_json::json!({

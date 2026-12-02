@@ -91,16 +91,16 @@ func Install(ctx context.Context, args []string, stdout io.Writer) error {
 	return writeContainerConfiguration(dir, release, stdout)
 }
 
-// prepareImages checks Docker runs Linux containers, then builds or pulls each
+// prepareImages checks Kiri runs Linux containers, then builds or pulls each
 // image the deployment needs, like packages/hosting's prepareWorkImages.
 func prepareImages(ctx context.Context, release Release, source string, stdout io.Writer) error {
-	_, _ = fmt.Fprintln(stdout, "Verificando o Docker e permissões de diretório…")
+	_, _ = fmt.Fprintln(stdout, "Verificando o Kiri e permissões de diretório…")
 	system, err := runInstallCommand(ctx, []string{"docker", "info", "--format", "{{json .OSType}}"}, 30*time.Second)
 	if err != nil {
-		return errors.New("não foi possível conectar ao Docker; instale e inicie o Docker Desktop e tente novamente")
+		return errors.New("não foi possível conectar ao Kiri; instale e inicie o Kiri e tente novamente")
 	}
 	if strings.TrimSpace(system) != `"linux"` {
-		return errors.New("alterne o Docker para o modo de contêineres Linux")
+		return errors.New("o Kiri precisa executar imagens Linux")
 	}
 	_, _ = fmt.Fprintln(stdout, "Preparando imagens de trabalho Linux…")
 	images := []struct {
@@ -145,6 +145,7 @@ var runInstallCommand = installCommand
 func installCommand(ctx context.Context, args []string, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	args = containerEngineArguments(args)
 	command := exec.CommandContext(ctx, program(args[0]), args[1:]...)
 	var stdout, stderr strings.Builder
 	command.Stdout = &stdout

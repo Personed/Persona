@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "persona-deploy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  mkdirSync(join(dir, "deploy"));
+  mkdirSync(join(dir, "bin"));
+  const log = join(dir, "calls");
+  const state = join(dir, "data/deploy-engines/persona-prod");
+  const script = readFileSync(new URL("./install.sh", import.meta.url), "utf8")
+    // Stub host sockets with files, so this never needs a daemon or privileges.
+    .replaceAll("[ -S ", "[ -f ")
+    .replaceAll("/run/kiri/docker.sock", join(dir, "kiri.sock"))
+    .replaceAll("/var/run/docker.sock", join(dir, "docker.sock"));
+  writeFileSync(join(dir, "deploy/install.sh"), script);
+  writeFileSync(
+    join(dir, "deploy/.env"),
+    "COMPOSE_PROJECT_NAME='persona-prod'\n",
+  );
+  writeFileSync(
+    join(dir, "compose-cli"),
+    `
+printf '%s %s\\n' "$engine" "$*" >>"$TEST_ROOT/calls"
+case "$*" in
+  'compose version') exit 0 ;;
+  "compose --env-file deploy/.env -f deploy/compose.yaml config --no-env-resolution")
+    printf 'name: persona-prod\\n'; exit 0 ;;
+  'info --format {{.OSType}}') printf 'linux\\n'; exit 0 ;;
+  *' compose '*) exit 2 ;;
+  'compose --project-name persona-prod -f deploy/compose.yaml --env-file deploy/.env '*)
+    case "$*" in
+      *' up -d --wait --wait-timeout 120') exit "\${UP_STATUS:-0}" ;;
+      *' cp app:/data/owner-code '*) exit 1 ;;
+    esac
+    exit 0 ;;
+  *) exit 2 ;;
+esac
+`,
+  );
+  const shim = (name, body) =>
+    writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${body}\n`, {
+      mode: 0o700,
+    });
+  shim("id", "printf '0\\n'");
+  shim("sleep", "exit 0");
+  shim("curl", `exit "\${HTTP_STATUS:-0}"`);
+  shim("systemctl", ': > "$TEST_ROOT/kiri.sock"');
+  const docker =
+    'if [ "$1" = "--host" ]; then shift 2; fi; engine=docker; . "$TEST_ROOT/compose-cli"';
+  const kiri =
+    '[ -f "$TEST_ROOT/kiri.sock" ] || exit 1; engine=kiri; . "$TEST_ROOT/compose-cli"';
+  writeFileSync(
+    join(dir, "deploy/install-kiri.sh"),
+    `
+printf 'install-kiri\\n' >>"$TEST_ROOT/calls"
+printf '#!/bin/sh\\n%s\\n' '${docker}' >"$TEST_ROOT/bin/docker"
+printf '#!/bin/sh\\n%s\\n' '${kiri}' >"$TEST_ROOT/bin/kiri"
+chmod +x "$TEST_ROOT/bin/docker" "$TEST_ROOT/bin/kiri"
+`,
+  );
+  // Avoid consulting any preinstalled container CLI in the test runner.
+  for (const name of [
+    "awk",
+    "cat",
+    "dirname",
+    "env",
+    "grep",
+    "chmod",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "rm",
+    "sh",
+  ]) {
+    const location = spawnSync("sh", ["-c", `command -v ${name}`], {
+      encoding: "utf8",
+    });
+    assert.equal(location.status, 0, location.stderr);
+    shim(name, `exec "${location.stdout.trim()}" "$@"`);
+  }
+  const run = (env = {}) =>
+    spawnSync("sh", ["deploy/install.sh"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 10_000,
+      env: { ...env, PATH: join(dir, "bin"), TEST_ROOT: dir },
+    });
+  const install = () => {
+    shim("docker", docker);
+    shim("kiri", kiri);
+  };
+  return { dir, run, install, state, calls: () => readFileSync(log, "utf8") };
+}
+
+test("first Kiri install resolves a dotenv project before starting the daemon", (t) => {
+  const f = fixture(t);
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    f.calls(),
+    /^install-kiri\ndocker compose version\ndocker compose --env-file deploy\/\.env .* config --no-env-resolution\nkiri info/m,
+  );
+  assert.equal(readFileSync(f.state, "utf8"), "kiri\n");
+  assert.equal(existsSync(join(f.dir, "data/deploy-engines/deploy")), false);
+});
+
+test("a healthy Kiri stack stays selected if only the host HTTP check fails", (t) => {
+  const f = fixture(t);
+  f.install();
+  assert.equal(f.run({ PERSONA_DEPLOY_ENGINE: "docker" }).status, 0);
+  assert.equal(readFileSync(f.state, "utf8"), "docker\n");
+
+  const unhealthy = f.run({ PERSONA_DEPLOY_ENGINE: "kiri", UP_STATUS: "17" });
+  assert.equal(unhealthy.status, 17, unhealthy.stderr);
+  assert.equal(readFileSync(f.state, "utf8"), "docker\n");
+
+  const unreachable = f.run({
+    PERSONA_DEPLOY_ENGINE: "kiri",
+    HTTP_STATUS: "22",
+  });
+  assert.equal(unreachable.status, 1, unreachable.stderr);
+  assert.match(unreachable.stderr, /did not respond on port 4310/);
+  assert.equal(readFileSync(f.state, "utf8"), "kiri\n");
+
+  const retry = f.run();
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(f.calls().match(/^docker info/gm)?.length, 1);
+  assert.equal(f.calls().match(/^kiri info/gm)?.length, 3);
+});

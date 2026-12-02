@@ -21,7 +21,7 @@ export async function loadPreparationOperation({
     )
       throw new Error("invalid release");
   } catch {
-    throw new Error("Não foi possível preparar as imagens do Docker.");
+    throw new Error("Não foi possível preparar as imagens Kiri.");
   }
   const normalized = { ...release };
   for (const key of ["workBuild", "proxyBuild", "serviceBuild"]) {

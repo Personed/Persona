@@ -94,6 +94,8 @@ func host(info map[string]any) map[string]any { return info["HostConfig"].(map[s
 
 func newTestDocker(t *testing.T, config DockerConfig) (*Docker, *fakeHost) {
 	t.Helper()
+	t.Setenv("PERSONA_CONTAINER_ENGINE", "docker")
+	t.Setenv("PERSONA_CONTAINER_ENGINE_CLIENT", "docker")
 	fake := newFakeHost(t)
 	d, err := NewDocker(config, fake.run)
 	if err != nil {
@@ -444,12 +446,13 @@ func TestWebNetworkStartWaitsForHealthyProxy(t *testing.T) {
 func TestCommandsOverSSH(t *testing.T) {
 	config := testConfig(NetworkNone)
 	d, _ := newTestDocker(t, config)
+	t.Setenv("PERSONA_CONTAINER_ENGINE_CLIENT", "")
 	daemon, err := d.Daemon()
-	if err != nil || daemon[0] != program("docker") || strings.Join(daemon[1:], " ") != "container exec -i --user 1000:1000 --workdir /home/persona persona-work "+SandboxDaemon {
+	if err != nil || daemon[0] != program("kiri") || strings.Join(daemon[1:], " ") != "container exec -i --user 1000:1000 --workdir /home/persona persona-work "+SandboxDaemon {
 		t.Fatalf("Daemon() = %q, %v", daemon, err)
 	}
 	process, err := d.Process(7)
-	if err != nil || process[0] != program("docker") || strings.Join(process[1:], " ") != "container exec -i --user 1000:1000 --workdir /home/persona/bots/7 persona-work node "+SandboxWorker {
+	if err != nil || process[0] != program("kiri") || strings.Join(process[1:], " ") != "container exec -i --user 1000:1000 --workdir /home/persona/bots/7 persona-work node "+SandboxWorker {
 		t.Fatalf("Process() = %q, %v", process, err)
 	}
 	if _, err := d.Process(0); err == nil {
@@ -462,7 +465,7 @@ func TestCommandsOverSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := strings.Join(args, " ")
-	for _, want := range []string{"ssh -T -a -x", "StrictHostKeyChecking=yes", `UserKnownHostsFile="/etc/persona/known%%hosts"`, "-l ops -p 2222 -- box", `'docker' 'exec' 'it'\''s'`} {
+	for _, want := range []string{"ssh -T -a -x", "StrictHostKeyChecking=yes", `UserKnownHostsFile="/etc/persona/known%%hosts"`, "-l ops -p 2222 -- box", `'kiri' 'exec' 'it'\''s'`} {
 		if !strings.Contains(line, want) {
 			t.Errorf("ssh command lacks %q: %s", want, line)
 		}

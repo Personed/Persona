@@ -12,6 +12,8 @@ use std::{
 };
 mod desktop;
 mod import_backup;
+#[cfg(windows)]
+mod kiri;
 mod layout;
 mod maintenance;
 mod maintenance_smoke;
@@ -169,7 +171,7 @@ fn run_supervisor(
         if remote {
             "Verificando servidor…"
         } else if local_runtime == "docker" {
-            "Preparando ambiente Docker…"
+            "Preparando ambiente Kiri…"
         } else if persistent {
             "Iniciando serviço local…"
         } else {
@@ -177,6 +179,14 @@ fn run_supervisor(
         },
     );
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        #[cfg(windows)]
+        if docker && maintenance::uses_kiri_profile().map_err(std::io::Error::other)? {
+            crate::kiri::ensure_ready(
+                |phase, message| setup::progress(&app, phase, message),
+                || state.stopping.load(Ordering::SeqCst),
+            )
+            .map_err(std::io::Error::other)?;
+        }
         let script = layout::base().join(if remote {
             "remote-probe.mjs"
         } else {
@@ -289,7 +299,7 @@ fn run_supervisor(
                         name: if remote {
                             remote_name.clone()
                         } else if docker {
-                            desktop::LOCAL_DOCKER_NAME.into()
+                            desktop::LOCAL_KIRI_NAME.into()
                         } else {
                             desktop::LOCAL_NAME.into()
                         },
@@ -471,7 +481,7 @@ fn run_supervisor(
                 if remote {
                     "Conexão pronta."
                 } else if docker {
-                    "Ambiente Docker pronto."
+                    "Ambiente Kiri pronto."
                 } else if persistent {
                     "Serviço local pronto."
                 } else {
@@ -703,7 +713,7 @@ fn main() {
             setup::setup_state,
             setup::setup_submit,
             setup::setup_cancel,
-            setup::setup_docker,
+            setup::setup_kiri,
             desktop::desktop_state,
             desktop::desktop_appearance,
             desktop::desktop_menu,

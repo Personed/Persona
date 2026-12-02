@@ -43,7 +43,7 @@ async function mountSetupWithMockBridge(
           return queuedResponses.shift() ?? { ok: true };
         },
         cancel: async () => undefined,
-        docker: async () => undefined,
+        kiri: async () => undefined,
         progress: (
           listener: (value: { phase: string; message: string }) => void,
         ) => listeners.add(listener),
@@ -68,7 +68,8 @@ test("first-use local direct startup submits native mode through a mocked Tauri 
   await mountSetupWithMockBridge(page, [{ ok: true }]);
 
   await expect(page.locator('[name="mode"][value="local"]')).toBeChecked();
-  await expect(page.locator('[name="runtime"][value="native"]')).toBeChecked();
+  await expect(page.locator('[name="runtime"][value="kiri"]')).toBeChecked();
+  await page.locator('[name="runtime"][value="native"]').check();
   await page.locator("#continue").click();
 
   await expect
@@ -88,14 +89,14 @@ test("first-use local setup keeps the selected runtime after an error and retrie
     { ok: true },
   ]);
 
-  await page.locator('[name="runtime"][value="docker"]').check();
+  await page.locator('[name="runtime"][value="kiri"]').check();
   await page.locator("#continue").click();
 
   await expect(page.locator("#error")).toContainText(
     "Falha simulada ao iniciar o serviço.",
   );
   await expect(page.locator('[name="mode"][value="local"]')).toBeChecked();
-  await expect(page.locator('[name="runtime"][value="docker"]')).toBeChecked();
+  await expect(page.locator('[name="runtime"][value="kiri"]')).toBeChecked();
   await expect(page.locator("#local")).toBeEnabled();
   await expect(page.locator("#continue")).toHaveText("Tentar novamente");
 
@@ -104,11 +105,11 @@ test("first-use local setup keeps the selected runtime after an error and retrie
   await expect
     .poll(() => submissions(page))
     .toEqual([
-      { mode: "local", runtime: "docker" },
-      { mode: "local", runtime: "docker" },
+      { mode: "local", runtime: "kiri" },
+      { mode: "local", runtime: "kiri" },
     ]);
   await expect(page.locator("#error")).toBeHidden();
   await expect(page.locator('[name="mode"][value="local"]')).toBeChecked();
-  await expect(page.locator('[name="runtime"][value="docker"]')).toBeChecked();
+  await expect(page.locator('[name="runtime"][value="kiri"]')).toBeChecked();
   await expect(page.locator("#progress")).toBeHidden();
 });

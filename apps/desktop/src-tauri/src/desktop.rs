@@ -10,7 +10,7 @@ use tauri::{
 /// The local environment is a singleton in the pilot, so its id is stable.
 pub const LOCAL_ID: &str = "00000000-0000-4000-8000-000000000000";
 pub const LOCAL_NAME: &str = "Este computador";
-pub const LOCAL_DOCKER_NAME: &str = "Este computador (Docker)";
+pub const LOCAL_KIRI_NAME: &str = "Este computador (Kiri)";
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Instance {
@@ -34,10 +34,19 @@ impl Instance {
 
     fn from_json(value: &serde_json::Value) -> Option<Self> {
         let id = value["id"].as_str()?.trim();
-        let name = value["name"].as_str()?.trim();
+        let stored_name = value["name"].as_str()?.trim();
         let mode = value["mode"].as_str()?;
         let runtime = value["runtime"].as_str()?;
         let url = value["url"].as_str()?;
+        let name = if id == LOCAL_ID
+            && mode == "local"
+            && runtime == "docker"
+            && stored_name == "Este computador (Docker)"
+        {
+            LOCAL_KIRI_NAME
+        } else {
+            stored_name
+        };
         if id.is_empty() || id.len() > 64 || name.is_empty() || name.len() > 80 {
             return None;
         }
@@ -274,8 +283,8 @@ mod startup_tests {
                 true,
             ),
             (
-                serde_json::json!({"id": "docker", "name": "Docker", "mode": "local", "runtime": "docker", "url": "http://127.0.0.1:34567"}),
-                "docker",
+                serde_json::json!({"id": LOCAL_ID, "name": "Este computador (Docker)", "mode": "local", "runtime": "docker", "url": "http://127.0.0.1:34567"}),
+                LOCAL_ID,
                 true,
             ),
             (
@@ -290,10 +299,10 @@ mod startup_tests {
             )
             .unwrap();
             desktop.load();
-            if selected == "docker" {
+            if selected == LOCAL_ID {
                 let restored = desktop.selected_instance().unwrap();
                 assert_eq!(restored.runtime, "docker");
-                assert_eq!(restored.name, "Docker");
+                assert_eq!(restored.name, LOCAL_KIRI_NAME);
             }
             assert_eq!(
                 desktop.startup_instance(std::iter::empty()).is_some(),

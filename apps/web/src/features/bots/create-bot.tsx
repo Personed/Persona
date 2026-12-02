@@ -80,6 +80,7 @@ function BotForm({
           <ComputerLocation
             botId={created.bot.id}
             {...created.setup}
+            autoPrepare={created.setup.canIsolate}
             onBusyChange={onSavingChange}
             onReady={() => setComputerReady(true)}
           />
@@ -88,7 +89,11 @@ function BotForm({
           <ModelSetup
             botId={created.bot.id}
             onBusyChange={onSavingChange}
-            onBack={() => setComputerReady(false)}
+            onBack={
+              created.setup.canIsolate
+                ? undefined
+                : () => setComputerReady(false)
+            }
             onReady={() => onCreated(created.bot)}
           />
         )}

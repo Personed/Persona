@@ -28,14 +28,14 @@ pnpm desktop
 应用会带你完成设置：
 
 1. **选择在哪里运行 Persona。** 使用这台电脑，或连接已有服务。
-2. **选择 Bot 在哪里工作。** 选择工作电脑，确认命令与文件权限。
+2. **创建 Bot。** Persona 会自动准备独立的 Kiri 容器，其中包含轻量桌面和 Chromium 浏览器。
 3. **连接任务引擎。** 选择 Pi、Codex、Claude Code 或 OpenCode，连接账号并检查连接，然后开始聊天。
 
 Persona 会准备好第一个 Bot。以后可以创建更多 Bot，分别设置名字、头像、指令和工作电脑。已有配置可用时，直接进入聊天。
 
-**直接运行**无需 Docker。Docker 工作电脑需要已启动的 Linux Docker 引擎与 Compose。首次准备可能需要下载和构建。
+Persona 会在准备第一个本地工作容器时自动安装 Kiri，并用固定的 SHA-256 校验官方安装包，然后下载或构建桌面与浏览器镜像。Windows 上请完成 Kiri 首次设置并选择随安装包提供的 Kiri Linux。Windows 可能要求批准启用 WSL2 并重启；重启后重新打开 Persona，自动准备会继续。Kiri 当前的 beta 安装程序尚未签名，Windows 也可能要求确认。每个新 Bot 都会获得独立的容器和工作卷。
 
-Windows 已有桌面测试与打包流程。macOS 和 Linux 已有打包配置，仍需分别验收。构建安装包见[本地开发](#本地开发)。
+当前桌面安装包面向 Windows。macOS 和 Linux 已有打包配置，仍需分别验收。构建安装包见[本地开发](#本地开发)。
 
 ### 浏览器
 
@@ -86,14 +86,14 @@ Bot 空闲时可切换引擎。聊天记录保留在 Persona，各引擎保持�
 | 工作环境 | Bot 在哪里工作 |
 | :--- | :--- |
 | **服务所在环境** | 运行 Persona 的电脑或容器中，使用服务账户的访问权限。 |
-| **共用隔离电脑** | 多个 Bot 共用的 Docker 工作容器，共享其中的文件与系统权限。 |
-| **独立隔离电脑** | 此 Bot 专用的 Docker 工作容器，使用独立的持久卷。 |
+| **共用隔离电脑** | 多个 Bot 共用的 Kiri 工作容器，共享其中的文件与系统权限。 |
+| **独立隔离电脑** | 此 Bot 专用的 Kiri 工作容器，使用独立的持久卷。 |
 
 连接远程服务时，这些选项指服务所在电脑。同一环境内的不同文件夹不构成隔离，更换工作环境也不会自动复制文件。
 
 ### 在服务器上运行
 
-原生运行可使用上面的[浏览器方式](#浏览器)。Docker 部署需要在 Linux 服务器获取源码，并准备已运行的 Docker 引擎与 Compose。在项目目录执行：
+原生运行可使用上面的[浏览器方式](#浏览器)。Kiri 部署需要在 Linux 服务器安装并启动 Kiri，再在项目目录执行：
 
 ```sh
 sh deploy/install.sh
@@ -115,7 +115,7 @@ sh deploy/install.sh
 - 服务保存的凭据经过加密。聊天、记忆、附件和原生会话文件没有整体加密。
 - 桌面工具需要已登录、可捕获画面的图形桌面。Linux 原生光标效果需要 X11。
 - 定时任务需要服务保持运行，电脑不能休眠。关闭客户端不会停止服务。重启后，错过的重复计划会合并补跑一次。
-- 桌面维护入口支持加密备份和手动恢复。Docker 服务器部署需要停止写入后，单独备份数据卷。
+- 桌面维护入口支持加密备份和手动恢复。Kiri 服务器部署需要停止写入后，单独备份数据卷。
 
 网络、HTTPS、工作电脑与备份说明见[部署指南](deploy/README.md)。
 
@@ -124,7 +124,7 @@ sh deploy/install.sh
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-brightgreen)](package.json)
 [![pnpm](https://img.shields.io/badge/pnpm-10.20.0-orange)](package.json)
 
-Persona 使用 TypeScript、React 19、Vite 和 Tauri 3。模块职责与开发流程见 [AGENTS.md](AGENTS.md)。
+Rust 是新核心与桌面功能的主要目标。桌面端已使用 Tauri/Rust，也没有 Electron 客户端。现有 Web 界面和默认服务仍使用 React/TypeScript 与 Node；Go 服务在应用 RPC 达到功能对等前保持可选。后续按模块迁移并维持现有 API 契约。模块职责与开发流程见 [AGENTS.md](AGENTS.md)。
 
 <details>
 <summary>开发与测试命令</summary>
@@ -139,7 +139,7 @@ pnpm exec playwright install chromium --only-shell
 pnpm test:e2e
 ```
 
-Linux 上首次安装测试浏览器时，如需系统依赖，可添加 `--with-deps`。常规测试使用临时数据和测试模型，无需模型密钥。真实容器测试需要 Docker，单独执行。
+Linux 上首次安装测试浏览器时，如需系统依赖，可添加 `--with-deps`。常规测试使用临时数据和测试模型，无需模型密钥。真实容器测试需要 Kiri，单独执行。
 
 构建桌面安装包：
 

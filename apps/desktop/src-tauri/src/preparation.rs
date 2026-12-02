@@ -1,4 +1,6 @@
 use crate::{process::OwnedProcess, setup::Setup};
+#[cfg(windows)]
+use std::sync::atomic::AtomicBool;
 use std::{
     io::{BufReader, Write},
     sync::{Arc, Mutex, atomic::Ordering, mpsc},
@@ -63,7 +65,7 @@ impl Preparation {
         *operation = Some(Operation {
             id: id.clone(),
             status: Status::Idle,
-            message: "Pronto para preparar as imagens do Docker.".into(),
+            message: "Pronto para preparar as imagens Kiri.".into(),
             progress: None,
             uncertain: false,
             cancel: Some(cancel),
@@ -83,7 +85,7 @@ impl Preparation {
                 return Err("A preparação já foi iniciada.".into());
             }
             operation.status = Status::Running;
-            operation.message = "Preparando as imagens do Docker…".into();
+            operation.message = "Preparando as imagens Kiri…".into();
             (
                 operation.id.clone(),
                 operation
@@ -194,7 +196,7 @@ impl Preparation {
             "ok": true,
             "value": value.unwrap_or_else(|| serde_json::json!({
                 "status": "idle",
-                "message": "Pronto para preparar as imagens do Docker."
+                "message": "Pronto para preparar as imagens Kiri."
             }))
         })
     }
@@ -264,7 +266,7 @@ fn start_worker(
     }
     if writeln!(input, "{{\"type\":\"start\"}}").is_err() {
         return Err(failure(
-            "Não foi possível iniciar a preparação do Docker.",
+            "Não foi possível iniciar a preparação do Kiri.",
             force_stop(),
         ));
     }
@@ -277,6 +279,38 @@ fn run_worker(
     id: String,
     cancel: mpsc::Receiver<()>,
 ) -> Outcome {
+    // The packaged setup smoke exercises the real window and cancellation
+    // protocol with a controlled worker and a temporary user profile.
+    if std::env::args().any(|arg| arg == "--setup-smoke-test") {
+        while !setup.closing.load(Ordering::SeqCst) {
+            if !matches!(
+                cancel.recv_timeout(Duration::from_millis(100)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                break;
+            }
+        }
+        return cancelled(false);
+    }
+    #[cfg(windows)]
+    {
+        let cancellation_seen = AtomicBool::new(false);
+        let ready = crate::kiri::ensure_ready(
+            |phase, message| preparation.progress(&id, phase, message),
+            || {
+                if cancel.try_recv().is_ok() {
+                    cancellation_seen.store(true, Ordering::SeqCst);
+                }
+                cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst)
+            },
+        );
+        if cancellation_seen.load(Ordering::SeqCst) || setup.closing.load(Ordering::SeqCst) {
+            return cancelled(false);
+        }
+        if let Err(message) = ready {
+            return failure(message, false);
+        }
+    }
     let script = crate::layout::base().join("prepare-docker.mjs");
     let mut owned = match OwnedProcess::spawn(&script) {
         Ok(owned) => owned,
@@ -345,7 +379,7 @@ fn run_worker(
         if Instant::now() >= deadline {
             let uncertain = owned.force_stop().is_err();
             return failure(
-                "A preparação excedeu o tempo limite. O Docker pode manter trabalho já enviado.",
+                "A preparação excedeu o tempo limite. O Kiri pode manter trabalho já enviado.",
                 uncertain,
             );
         }
@@ -356,7 +390,7 @@ fn run_worker(
                     frame["phase"].as_str().unwrap_or("working"),
                     frame["message"]
                         .as_str()
-                        .unwrap_or("Preparando as imagens do Docker…"),
+                        .unwrap_or("Preparando as imagens Kiri…"),
                 );
             }
             Ok(Ok(frame)) if frame["type"] == "result" => {
@@ -380,7 +414,7 @@ fn run_worker(
         return failure(
             frame["error"]
                 .as_str()
-                .unwrap_or("Não foi possível preparar as imagens do Docker."),
+                .unwrap_or("Não foi possível preparar as imagens Kiri."),
             uncertain,
         );
     }
@@ -398,11 +432,11 @@ fn run_worker(
     match owned.finish_checked() {
         Ok(status) if status.success() => Outcome {
             status: Status::Success,
-            message: "Imagens do Docker preparadas.".into(),
+            message: "Imagens Kiri preparadas.".into(),
             value: public_result(frame),
             uncertain: false,
         },
-        Ok(_) => failure("A preparação do Docker não terminou com sucesso.", false),
+        Ok(_) => failure("A preparação do Kiri não terminou com sucesso.", false),
         Err(_) => failure("O encerramento da preparação não foi confirmado.", true),
     }
 }
@@ -445,7 +479,7 @@ fn open(app: &tauri::AppHandle) -> Result<(), String> {
         "preparation",
         tauri::WebviewUrl::App("preparation.html".into()),
     )
-    .title("Preparar imagens do Docker")
+    .title("Preparar ambiente Kiri")
     .inner_size(620.0, 620.0)
     .min_inner_size(360.0, 480.0)
     .incognito(true)
@@ -507,7 +541,7 @@ pub async fn desktop_prepare(
     if target.instance.mode != "local" {
         return Ok(serde_json::json!({
             "ok": false,
-            "error": "Abra o Persona local antes de preparar o Docker."
+            "error": "Abra o Persona local antes de preparar o Kiri."
         }));
     }
     if !setup.reserve_operation() {

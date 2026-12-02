@@ -73,7 +73,7 @@ test.runIf(process.env.PERSONA_CONTAINER_TESTS === "1")(
       );
     };
     const inspect = async (write: boolean) => {
-      const id = await runCommand("docker", [
+      const id = await runCommand("kiri", [
         "compose",
         "--file",
         join(stack.directory, "compose.json"),
@@ -82,7 +82,7 @@ test.runIf(process.env.PERSONA_CONTAINER_TESTS === "1")(
         "app",
       ]);
       await runCommand(
-        "docker",
+        "kiri",
         [
           "exec",
           "-w",
@@ -166,9 +166,9 @@ test.runIf(process.env.PERSONA_CONTAINER_TESTS === "1")(
           revision: binding.revision,
           requestId: crypto.randomUUID(),
         });
-        const stored = await runCommand("docker", [
+        const stored = await runCommand("kiri", [
           "exec",
-          await runCommand("docker", [
+          await runCommand("kiri", [
             "compose",
             "--file",
             join(restored, "compose.json"),
@@ -189,7 +189,7 @@ test.runIf(process.env.PERSONA_CONTAINER_TESTS === "1")(
       }
       await inspect(false);
     } catch (error) {
-      const logs = await runCommand("docker", [
+      const logs = await runCommand("kiri", [
         "compose",
         "--file",
         join(stack.directory, "compose.json"),
@@ -203,21 +203,21 @@ test.runIf(process.env.PERSONA_CONTAINER_TESTS === "1")(
     } finally {
       await stack.stop();
       for (const path of installations)
-        await runCommand("docker", [
+        await runCommand("kiri", [
           "compose",
           "--file",
           join(path, "compose.json"),
           "down",
         ]).catch(() => {});
       for (const [id, volume] of volumes) {
-        await runCommand("docker", [
+        await runCommand("kiri", [
           "rm",
           "--force",
           `persona-${id}`,
           `persona-${id}-egress`,
         ]).catch(() => {});
-        await runCommand("docker", ["volume", "rm", volume]).catch(() => {});
-        await runCommand("docker", ["network", "rm", `persona-${id}`]).catch(
+        await runCommand("kiri", ["volume", "rm", volume]).catch(() => {});
+        await runCommand("kiri", ["network", "rm", `persona-${id}`]).catch(
           () => {},
         );
       }

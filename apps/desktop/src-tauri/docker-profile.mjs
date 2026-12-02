@@ -20,7 +20,7 @@ const profileName =
 export async function assertNoDockerLinks(path, recursive = false) {
   const stat = await lstat(path);
   if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1))
-    throw new Error("Docker profile contains a symbolic link or hard link");
+    throw new Error("Kiri profile contains a symbolic link or hard link");
   if (recursive && stat.isDirectory())
     for (const name of await readdir(path))
       await assertNoDockerLinks(join(path, name), true);
@@ -76,12 +76,45 @@ export async function pilotDockerProfilePaths(
       typeof selection.profile !== "string" ||
       !profileName.test(selection.profile)
     )
-      throw new Error("Invalid Docker profile selection");
+      throw new Error("Invalid Kiri profile selection");
     name = selection.profile;
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
   return profilePaths(base, name);
+}
+
+export async function pilotContainerEngine(directory) {
+  for (const [file, readEngine] of [
+    ["container-engine", (text) => text.trim()],
+    [
+      "compose.json",
+      (text) =>
+        JSON.parse(text).services?.controller?.environment
+          ?.PERSONA_CONTAINER_ENGINE ?? "docker",
+    ],
+  ]) {
+    const path = join(directory, file);
+    try {
+      await assertNoDockerLinks(path);
+      const engine = readEngine(await readFile(path, "utf8"));
+      if (engine !== "docker" && engine !== "kiri")
+        throw new Error("Invalid container engine in desktop profile");
+      return engine;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  // Pre-Kiri restores can have stack metadata before Compose was generated.
+  const stack = join(directory, "stack.json");
+  try {
+    await assertNoDockerLinks(stack);
+    await lstat(stack);
+    return "docker";
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return "kiri";
+  }
 }
 
 export async function newPilotDockerProfilePaths(
@@ -101,15 +134,15 @@ export async function selectPilotDockerProfile(
   const target = resolve(profileDirectory);
   const name = basename(target);
   if (dirname(target) !== base || !profileName.test(name))
-    throw new Error("Invalid Docker profile selection");
+    throw new Error("Invalid Kiri profile selection");
   await assertNoDockerLinks(target, true);
   if (
     (await readFile(join(target, "pilot-profile"), "utf8")) !==
     pilotDockerProfileMarker
   )
-    throw new Error("Not an isolated Docker profile");
+    throw new Error("Not an isolated Kiri profile");
   const paths = await profilePaths(base, name);
-  await rejectExisting(paths.lock, "Docker profile is still locked");
+  await rejectExisting(paths.lock, "Kiri profile is still locked");
   const pointer = join(base, "pilot-docker-current.json");
   await checkIfPresent(pointer);
   const pending = `${pointer}.${randomUUID()}.pending`;
@@ -155,7 +188,7 @@ export async function acquirePilotDockerProfile(
         mode: 0o600,
       });
     } else if (existing !== pilotDockerProfileMarker) {
-      throw new Error("Not an isolated Docker profile");
+      throw new Error("Not an isolated Kiri profile");
     }
     let released = false;
     return {
@@ -164,7 +197,7 @@ export async function acquirePilotDockerProfile(
         if (released) return;
         await assertNoDockerLinks(paths.lock, true);
         if ((await readFile(owner, "utf8")) !== token)
-          throw new Error("Docker profile lock ownership changed");
+          throw new Error("Kiri profile lock ownership changed");
         await rm(owner);
         await rmdir(paths.lock);
         released = true;

@@ -82,19 +82,18 @@ input.on("line", async (line) => {
       runtime !== "docker"
         ? undefined
         : error?.code === "EEXIST"
-          ? "O perfil Docker está ativo ou bloqueado por um estado anterior não confirmado."
+          ? "O perfil Kiri está ativo ou bloqueado por um estado anterior não confirmado."
           : error instanceof AggregateError
-            ? "Não foi possível confirmar a parada dos contêineres; o perfil permanece bloqueado."
+            ? "Não foi possível confirmar a parada dos contêineres Kiri; o perfil permanece bloqueado."
             : typeof error?.message === "string" &&
                 (error.message.startsWith(
-                  "Não foi possível conectar ao Docker",
+                  "Não foi possível conectar ao Kiri",
                 ) ||
-                  error.message.startsWith("Alterne o Docker") ||
-                  error.message.startsWith("Arquivos de instalação") ||
+                  error.message.startsWith("O Kiri precisa") ||
                   error.message.startsWith("A etapa de instalação") ||
                   error.message.startsWith("Conexão com a área de trabalho"))
               ? error.message
-              : "Não foi possível iniciar o perfil Docker isolado. Verifique o Docker Desktop e tente novamente.";
+              : "Não foi possível iniciar o perfil Kiri isolado. Verifique se o Kiri está ativo e tente novamente.";
     send({ type: "failed", ...(message ? { message } : {}) });
     void stop();
   }

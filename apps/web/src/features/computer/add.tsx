@@ -19,8 +19,8 @@ export function AddComputer({ onAdded }: { onAdded: () => Promise<void> }) {
   const [knownHostsFile, setKnownHostsFile] = useState("");
   const [identityFile, setIdentityFile] = useState("");
   const [remote, setRemote] = useState(false);
-  const [network, setNetwork] = useState<"none" | "web" | "restricted">("none");
-  const [proxyImage, setProxyImage] = useState("");
+  const [network, setNetwork] = useState<"none" | "web">("web");
+  const [proxyImage, setProxyImage] = useState("persona-egress:1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const desktop = window.personaDesktop;
@@ -30,12 +30,12 @@ export function AddComputer({ onAdded }: { onAdded: () => Promise<void> }) {
       onOpenChange={(next) => {
         if (!busy) setOpen(next);
       }}
-      title={t("添加 Docker 电脑")}
-      description={t("连接已准备好工作环境的 Docker 主机。")}
+      title={t("添加 Kiri 电脑")}
+      description={t("连接已准备好工作环境的 Kiri 主机。")}
       trigger={
         <Button variant="secondary" size="small">
           <PlusIcon size={14} />
-          {t("添加 Docker 电脑")}
+          {t("添加 Kiri 电脑")}
         </Button>
       }
       footer={
@@ -103,7 +103,7 @@ export function AddComputer({ onAdded }: { onAdded: () => Promise<void> }) {
       >
         <p className="detail-note">
           {t(
-            "使用已准备 Pi 工作镜像的 Docker 主机。远程电脑通过 SSH 接入。选择网络策略后，Bot 按该策略访问网站。",
+            "使用 Kiri 管理的工作容器。远程电脑通过 SSH 接入。Bot 的隔离环境包含桌面和 Chromium 浏览器。",
           )}
         </p>
         {!remote && desktop && (
@@ -123,13 +123,13 @@ export function AddComputer({ onAdded }: { onAdded: () => Promise<void> }) {
                   setNetwork("web");
                 }
               } catch (cause) {
-                setError(userError(cause, t("Docker 准备未完成。")));
+                setError(userError(cause, t("Kiri 准备未完成。")));
               } finally {
                 setBusy(false);
               }
             }}
           >
-            {t("准备本地 Docker 镜像")}
+            {t("准备本地 Kiri 镜像")}
           </Button>
         )}
         <fieldset className="setup-form" disabled={busy}>
@@ -162,7 +162,6 @@ export function AddComputer({ onAdded }: { onAdded: () => Promise<void> }) {
               items={[
                 { value: "none", label: t("关闭外部网络") },
                 { value: "web", label: t("允许 HTTP(S) 网站") },
-                { value: "restricted", label: t("受限公网出网") },
               ]}
             />
           </div>
@@ -174,20 +173,15 @@ export function AddComputer({ onAdded }: { onAdded: () => Promise<void> }) {
               onValueChange={setProxyImage}
             />
           )}
-          {network === "restricted" && (
-            <p className="detail-note">
-              {t("Docker 主机需要安装 Persona 出网防火墙规则。")}
-            </p>
-          )}
           <div className="field">
-            <span className="field-label">{t("Docker 位置")}</span>
+            <span className="field-label">{t("Kiri 位置")}</span>
             <ChoicePicker
-              label={t("Docker 位置")}
+              label={t("Kiri 位置")}
               value={remote ? "remote" : "local"}
               onValueChange={(value) => setRemote(value === "remote")}
               items={[
-                { value: "local", label: t("本地 Docker") },
-                { value: "remote", label: t("远程 Docker") },
+                { value: "local", label: t("本地 Kiri") },
+                { value: "remote", label: t("远程 Kiri") },
               ]}
             />
           </div>

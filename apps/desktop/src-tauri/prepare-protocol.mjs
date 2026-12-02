@@ -83,7 +83,7 @@ export async function runPreparationProtocol({
               phase: boundedText(progress?.phase, "working"),
               message: boundedText(
                 progress?.message,
-                "Preparando as imagens do Docker…",
+                "Preparando as imagens Kiri…",
               ),
             }),
           ),
@@ -104,7 +104,7 @@ export async function runPreparationProtocol({
             ok: false,
             error: boundedText(
               error?.message,
-              "Não foi possível preparar as imagens do Docker.",
+              "Não foi possível preparar as imagens Kiri.",
             ),
           });
         });

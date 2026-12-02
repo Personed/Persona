@@ -14,13 +14,13 @@ import (
 	"time"
 )
 
-// Runner runs one host command (docker, sudo, or ssh wrapping either) and returns
+// Runner runs one host command (Kiri's Docker API client, sudo, or SSH) and returns
 // its trimmed stdout.
 type Runner func(ctx context.Context, args []string) (string, error)
 
 // ErrCommand reports a failed control command. Output is not included because it
 // can name host paths and keys.
-var ErrCommand = errors.New("controller: computer control request did not complete; check Docker, SSH host keys and permissions")
+var ErrCommand = errors.New("controller: computer control request did not complete; check Kiri, SSH host keys and permissions")
 
 const commandTimeout = 30 * time.Second
 
@@ -31,6 +31,7 @@ func ExecRunner(ctx context.Context, args []string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
+	args = containerEngineArguments(args)
 	command := exec.CommandContext(ctx, program(args[0]), args[1:]...)
 	var stdout limitedBuffer
 	command.Stdout = &stdout
@@ -38,6 +39,21 @@ func ExecRunner(ctx context.Context, args []string) (string, error) {
 		return "", ErrCommand
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+func containerEngineArguments(args []string) []string {
+	if len(args) == 0 || args[0] != "docker" || os.Getenv("PERSONA_CONTAINER_ENGINE_CLIENT") == "docker" {
+		return args
+	}
+	command := append([]string(nil), args...)
+	command[0] = "kiri"
+	return command
+}
+
+func usesKiri(config DockerConfig) bool {
+	return config.SSH != nil ||
+		os.Getenv("PERSONA_CONTAINER_ENGINE") == "kiri" ||
+		os.Getenv("PERSONA_CONTAINER_ENGINE_CLIENT") != "docker"
 }
 
 // limitedBuffer only implements io.Writer, so io.Copy cannot bypass the limit
@@ -59,21 +75,24 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 func (b *limitedBuffer) String() string { return b.buf.String() }
 
-// program finds Docker Desktop's CLI on Windows, where its directory is often not
-// on PATH for services.
+// program finds the Kiri CLI on Windows, where its directory may not be on PATH
+// for services.
 func program(name string) string {
-	if runtime.GOOS != "windows" || name != "docker" {
+	if runtime.GOOS != "windows" || name != "kiri" {
 		return name
 	}
 	if path, err := exec.LookPath(name); err == nil {
 		return path
 	}
-	for _, dir := range []string{
-		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "DockerDesktop", "resources", "bin"),
-		filepath.Join(os.Getenv("ProgramFiles"), "Docker", "Docker", "resources", "bin"),
-		`C:\Program Files\Docker\Docker\resources\bin`,
-	} {
-		if candidate := filepath.Join(dir, "docker.exe"); fileExists(candidate) {
+	dirs := make([]string, 0, 2)
+	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+		dirs = append(dirs, filepath.Join(localAppData, "Kiri", "bin"))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, ".kiri", "bin"))
+	}
+	for _, dir := range dirs {
+		if candidate := filepath.Join(dir, "kiri.exe"); fileExists(candidate) {
 			return candidate
 		}
 	}
@@ -85,10 +104,13 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// HostCommand wraps args in ssh when the Docker host is remote.
+// HostCommand uses Kiri on a remote host and wraps the command in SSH when needed.
 func (c DockerConfig) HostCommand(args ...string) ([]string, error) {
 	if c.SSH == nil {
 		return args, nil
+	}
+	if len(args) > 0 && args[0] == "docker" {
+		args[0] = "kiri"
 	}
 	ssh, err := sshArguments(*c.SSH)
 	if err != nil {

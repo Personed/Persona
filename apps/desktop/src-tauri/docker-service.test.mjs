@@ -20,7 +20,7 @@ function profileLease(directory) {
   return acquirePilotDockerProfile(directory);
 }
 
-test("the Docker backend loads the fixed release and shared LocalStack without starting Docker", async () => {
+test("the Kiri backend loads the fixed release and shared LocalStack without starting the engine", async () => {
   const { LocalStack, release } = await loadPilotDockerRuntime();
   assert.equal(typeof LocalStack, "function");
   assert.equal(typeof release.workImage, "string");
@@ -30,7 +30,7 @@ test("the Docker backend loads the fixed release and shared LocalStack without s
   );
 });
 
-test("Docker supervisor service retains its isolated profile until verified stop", async (t) => {
+test("Kiri supervisor service retains its isolated profile until verified stop", async (t) => {
   const directory = await fixture(t);
   let stack;
   class FakeStack {
@@ -82,7 +82,7 @@ test("Docker supervisor service retains its isolated profile until verified stop
   await lease.release();
 });
 
-test("uncertain shutdown retains the Docker profile lock and does not retry stop", async (t) => {
+test("uncertain shutdown retains the Kiri profile lock and does not retry stop", async (t) => {
   const directory = await fixture(t);
   let stopCalls = 0;
   class UncertainStack {
@@ -116,7 +116,7 @@ test("uncertain shutdown retains the Docker profile lock and does not retry stop
   await assert.rejects(profileLease(directory), { code: "EEXIST" });
 });
 
-test("cancellation before Docker startup releases only the newly acquired lock", async (t) => {
+test("cancellation before Kiri startup releases only the newly acquired lock", async (t) => {
   const directory = await fixture(t);
   const controller = new AbortController();
   controller.abort();

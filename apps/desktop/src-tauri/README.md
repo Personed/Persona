@@ -19,13 +19,20 @@ e oferece instalação do WebView2 quando necessário.
 
 ## Dados e contas
 
+O shell Rust baixa o MSI oficial do Kiri para a arquitetura do Windows, confere o SHA-256 fixado no código e instala para o usuário atual. Depois inicia o Kiri. O instalador beta atual do Kiri não tem assinatura de código, então o Windows pode pedir confirmação. Na primeira vez, a configuração do WSL2 pode pedir aprovação do Windows, a escolha de uma distribuição Linux e uma reinicialização. Atualizações do Kiri precisam revisar a versão e os resumos oficiais em `src/kiri.rs`.
+
+Ao criar um Bot local, o Persona prepara automaticamente um contêiner Kiri exclusivo e seu volume persistente. A imagem contém X11, um gerenciador de janelas leve e Chromium. O Kiri usa WSL2 no Windows; o contêiner do Bot não é uma VM separada.
+
 O app instalado mantém os dados em `%LOCALAPPDATA%/app.persona.desktop`.
 O serviço nativo persiste Bots e histórico entre execuções. Ele usa as contas,
-instalações e permissões do usuário do sistema operacional. O modo Docker usa
+instalações e permissões do usuário do sistema operacional. O modo Kiri usa
 seu próprio perfil e volumes. O menu permite alternar ambientes e abrir a
 confirmação nativa para backup ou restauração.
 
-Perfis antigos não são apagados, sobrescritos nem importados automaticamente.
+O Persona mantém perfis Docker existentes no engine original, inclusive em
+backups e restaurações pelo mesmo perfil. Para migrar, pare os Bots, exporte e
+verifique os volumes no Docker e restaure os arquivos em um perfil Kiri
+separado. Os dois engines armazenam volumes com o mesmo nome separadamente.
 Para importar um backup cifrado para um perfil vazio:
 
 ```powershell
@@ -50,6 +57,6 @@ ficam neste diretório. O teste de input usa uma janela Chromium dedicada, não
 o navegador pessoal.
 
 Tauri está fixado em `3.0.0-alpha.6`. O suporte de build do instalador é Windows.
-Linux/macOS e migração de um perfil real exigem aceitação própria. Docker real
-só deve ser testado em daemon isolado autorizado. A comunicação HTTP loopback
+Linux/macOS e migração de um perfil real exigem aceitação própria. Kiri real
+deve ser testado em um ambiente isolado autorizado. A comunicação HTTP loopback
 não promete proteção contra outro processo local hostil.

@@ -33,7 +33,7 @@ test("work images verify Linux and reuse existing work and proxy images", async 
       info,
       ["image", "inspect", release.workImage],
       ["image", "inspect", "synthetic-proxy:test"],
-    ].map((args) => ["docker", args, { signal, timeout: 30_000 }]),
+    ].map((args) => ["kiri", args, { signal, timeout: 30_000 }]),
   );
   expect(progress.mock.calls.map(([value]) => value.phase)).toEqual([
     "checking",
@@ -63,11 +63,11 @@ test.each([true, false])(
       run,
     );
     expect(run.mock.calls).toEqual([
-      ["docker", info, { signal, timeout: 30_000 }],
+      ["kiri", info, { signal, timeout: 30_000 }],
       ...[release.workImage, "synthetic-proxy:test"].flatMap((image) => [
-        ["docker", ["image", "inspect", image], { signal, timeout: 30_000 }],
+        ["kiri", ["image", "inspect", image], { signal, timeout: 30_000 }],
         [
-          "docker",
+          "kiri",
           build
             ? [
                 "build",
@@ -86,7 +86,7 @@ test.each([true, false])(
 );
 
 test.each(["unavailable", "windows", "invalid JSON"])(
-  "Docker verification failure prevents image preparation: %s",
+  "Kiri verification failure prevents image preparation: %s",
   async (failure) => {
     const run = vi.fn<typeof runCommand>(async () => {
       if (failure === "unavailable") throw new Error("synthetic unavailable");
@@ -97,12 +97,12 @@ test.each(["unavailable", "windows", "invalid JSON"])(
       prepareWorkImages(release, progress, undefined, run),
     ).rejects.toThrow(
       failure === "unavailable"
-        ? "Não foi possível conectar ao Docker"
+        ? "Não foi possível conectar ao Kiri"
         : failure === "windows"
           ? "Linux"
           : /JSON/,
     );
-    expect(run).toHaveBeenCalledExactlyOnceWith("docker", info, {
+    expect(run).toHaveBeenCalledExactlyOnceWith("kiri", info, {
       signal: undefined,
       timeout: 30_000,
     });

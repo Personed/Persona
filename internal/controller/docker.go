@@ -196,6 +196,9 @@ func (d *Docker) CheckNetwork(ctx context.Context) error {
 	case NetworkWeb:
 		return d.web.check(ctx)
 	case NetworkRestricted:
+		if usesKiri(d.config) {
+			return fmt.Errorf("%w: Kiri does not support the custom bridge name required by restricted egress; choose web or none", ErrNetwork)
+		}
 		if _, err := d.command(ctx, "sudo", "-n", FirewallCommand, "--check"); err != nil {
 			return fmt.Errorf("%w: restricted egress firewall rules are missing: %w", ErrNetwork, err)
 		}
@@ -351,6 +354,9 @@ func (d *Docker) channel(command []string) ([]string, error) {
 	args, err := d.config.HostCommand(command...)
 	if err != nil {
 		return nil, err
+	}
+	if d.config.SSH == nil {
+		args = containerEngineArguments(args)
 	}
 	args[0] = program(args[0])
 	return args, nil

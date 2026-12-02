@@ -1,7 +1,10 @@
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { acquirePilotDockerProfile } from "./docker-profile.mjs";
+import {
+  acquirePilotDockerProfile,
+  pilotContainerEngine,
+} from "./docker-profile.mjs";
 import { releaseEntry, runtimeDirectory } from "./layout.mjs";
 
 async function hostingModule(name) {
@@ -76,7 +79,20 @@ export async function startPilotDockerService({
   try {
     signal.throwIfAborted();
     const { LocalStack, release } = await load();
-    stack = new LocalStack(lease.paths.directory, release);
+    const engine = await pilotContainerEngine(lease.paths.directory);
+    await writeFile(join(lease.paths.directory, "container-engine"), engine, {
+      flag: "wx",
+      mode: 0o600,
+    }).catch((error) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    stack = new LocalStack(
+      lease.paths.directory,
+      release,
+      undefined,
+      undefined,
+      engine,
+    );
     const { origin } = await stack.start(progress, signal);
     const session = await stack.pair();
     const monitor = new AbortController();
@@ -109,7 +125,7 @@ export async function startPilotDockerService({
     if (cleanupError)
       throw new AggregateError(
         [error, cleanupError],
-        "A inicialização Docker falhou e o estado dos contêineres não pôde ser confirmado.",
+        "A inicialização Kiri falhou e o estado dos contêineres não pôde ser confirmado.",
       );
     throw error;
   }
