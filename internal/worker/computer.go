@@ -468,17 +468,40 @@ func browserCLI(ctx context.Context, config *MCPConfig, args ...string) ([]byte,
 	if path == "" {
 		return nil, codeError("ENOENT", config.Command+" is not installed for this user", config.Command)
 	}
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := exec.Command(path, args...)
 	cmd.Env = env
+	// The npm launcher can leave its native child holding the output pipes after
+	// the launcher itself is cancelled. Run it in its own tree and kill that tree
+	// on cancellation; CommandContext would wait forever for the inherited pipes.
+	isolate(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var runErr error
+	select {
+	case runErr = <-done:
+	case <-ctx.Done():
+		if cmd.Process != nil {
+			_ = killTree(cmd.Process.Pid)
+		}
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			return nil, ctx.Err()
+		}
+		return nil, ctx.Err()
+	}
+	if runErr != nil {
 		message := strings.TrimSpace(stderr.String())
 		if message == "" {
 			message = strings.TrimSpace(stdout.String())
 		}
 		if message == "" {
-			message = err.Error()
+			message = runErr.Error()
 		}
 		return stdout.Bytes(), errors.New(message)
 	}

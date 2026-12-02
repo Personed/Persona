@@ -936,3 +936,17 @@ func TestBrowserDaemonExecutable(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserCLICancelKillsInheritedPipeHolder(t *testing.T) {
+	config := &MCPConfig{Transport: "stdio", Command: executable(t), Env: map[string]string{}}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	_, err := browserCLI(ctx, config, "spawn-linger")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("browserCLI error = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("browserCLI waited for an inherited pipe: %s", elapsed)
+	}
+}

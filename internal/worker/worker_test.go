@@ -66,6 +66,18 @@ func TestMain(m *testing.M) {
 			// A browser daemon that ignores `close`.
 			time.Sleep(time.Minute)
 			os.Exit(0)
+		case "spawn-linger":
+			// A wrapper whose native child inherits its output pipes. Cancelling
+			// the wrapper alone leaves the child holding them open.
+			child := exec.Command(os.Args[0], "linger")
+			child.Stdout = os.Stdout
+			child.Stderr = os.Stderr
+			if err := child.Start(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			time.Sleep(time.Minute)
+			os.Exit(0)
 		case "stream":
 			_ = os.WriteFile(os.Getenv("TEST_BROWSER_SESSION_FILE"), []byte(os.Getenv("AGENT_BROWSER_SESSION")), 0o600)
 			fmt.Printf(`{"success":true,"data":{"enabled":true,"port":%s}}`, os.Getenv("TEST_BROWSER_STREAM_PORT"))
