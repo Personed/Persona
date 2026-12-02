@@ -650,12 +650,18 @@ impl Recorder {
         if self.finished {
             return Err(fail("recording is already finished"));
         }
-        if let Err(error) = self.write_session_video() {
+        let video = self.write_session_video();
+        if let Err(error) = &video {
             let _ = self.event(
                 "video_render_error",
                 json!({"error":error.to_string()}),
                 now_unix_ms(),
             );
+        }
+        if matches!(video, Ok(Some(_))) {
+            self.meta
+                .limitations
+                .retain(|item| item != "video capture is not active unless frame artifacts are supplied");
         }
         self.finished = true;
         if !matches!(status, "complete" | "failed" | "cancelled" | "interrupted") {
@@ -1136,6 +1142,10 @@ mod tests {
         assert!(video_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(video_bytes.windows(4).any(|chunk| chunk == b"acTL"));
         assert!(video_bytes.windows(4).any(|chunk| chunk == b"fdAT"));
+        assert!(!manifest
+            .limitations
+            .iter()
+            .any(|item| item == "video capture is not active unless frame artifacts are supplied"));
         let events = fs::read_to_string(dir.join("events.jsonl")).unwrap();
         let visual = events
             .lines()
