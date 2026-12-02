@@ -481,8 +481,15 @@ async function startService(directory, retain) {
     ])
       if (process.env[key]) env[key] = process.env[key];
     const runtimeBin = join(runtimeDirectory, "node_modules", ".bin");
-    if (existsSync(runtimeBin))
-      env.PATH = [runtimeBin, env.PATH].filter(Boolean).join(delimiter);
+    // The Go service launches packaged Pi through node.exe; the Node service
+    // resolves the npm .cmd shim itself. Keep both launch inputs on PATH.
+    env.PATH = [
+      dirname(process.execPath),
+      ...(existsSync(runtimeBin) ? [runtimeBin] : []),
+      env.PATH,
+    ]
+      .filter(Boolean)
+      .join(delimiter);
     if (goService()) {
       // The Go service stops on SIGTERM or stdin EOF; it has no Node IPC channel.
       child = spawn(

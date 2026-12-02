@@ -121,7 +121,8 @@ func (e *Engine) Close() {
 func (e *Engine) Info(ctx context.Context) (engine.Info, error) {
 	ctx, cancel := context.WithTimeout(ctx, e.config.RequestTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, e.config.Command, "--version")
+	path, args := piInvocation(e.config.Command, []string{"--version"})
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = e.config.Env
 	out, err := cmd.Output()
 	if err != nil {
