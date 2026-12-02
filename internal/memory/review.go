@@ -241,6 +241,7 @@ func (s *Service) review(ctx context.Context, options ReviewOptions, after store
 		session.Env = map[string]string{}
 	}
 	session.Env[gatewayEnv] = gateway.URL
+	session.MCPGateway = gateway
 	native, err := options.Engine.Start(ctx, session)
 	if err != nil {
 		return err

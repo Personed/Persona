@@ -146,8 +146,8 @@ export function ImageGallery({
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label="旋转图片"
-                      title="旋转图片"
+                      aria-label={chatCopy.rotateImage}
+                      title={chatCopy.rotateImage}
                       disabled={failed.has(file.id)}
                       onClick={() => setRotation((angle) => (angle + 90) % 360)}
                     >
@@ -156,17 +156,17 @@ export function ImageGallery({
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label="放大图片"
+                      aria-label={chatCopy.zoomImage}
                       aria-pressed={zoomed}
-                      title={zoomed ? "适应窗口" : "放大图片"}
+                      title={zoomed ? chatCopy.fitWindow : chatCopy.zoomImage}
                       disabled={failed.has(file.id)}
                       onClick={() => setZoomed((value) => !value)}
                     >
                       <MagnifyingGlassPlusIcon />
                     </Button>
                     <PanelDialog.Close
-                      aria-label="关闭弹窗"
-                      title="关闭"
+                      aria-label={chatCopy.closeDialog}
+                      title={chatCopy.close}
                       render={<Button variant="ghost" size="icon" />}
                     >
                       <XIcon />
@@ -213,26 +213,27 @@ export function ImageGallery({
                 </div>
                 <footer className="image-viewer-footer">
                   {caption && <p className="image-viewer-caption">{caption}</p>}
-                  {file.source && (
-                    <p className="image-details">
-                      <time dateTime={file.source.capturedAt}>
-                        {new Date(file.source.capturedAt).toLocaleString()}
-                      </time>
-                      {file.source.url && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          <a
-                            href={file.source.url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {chatCopy.imageSource}
-                          </a>
-                        </>
-                      )}
-                    </p>
-                  )}
+                  {file.source?.capturedAt &&
+                    !Number.isNaN(Date.parse(file.source.capturedAt)) && (
+                      <p className="image-details">
+                        <time dateTime={file.source.capturedAt}>
+                          {new Date(file.source.capturedAt).toLocaleString()}
+                        </time>
+                        {file.source.url && (
+                          <>
+                            {" "}
+                            ·{" "}
+                            <a
+                              href={file.source.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              {chatCopy.imageSource}
+                            </a>
+                          </>
+                        )}
+                      </p>
+                    )}
                   {alert}
                   {files.length > 1 && (
                     <ScrollArea
@@ -241,7 +242,7 @@ export function ImageGallery({
                     >
                       <nav
                         className="image-viewer-thumbnails"
-                        aria-label="图片缩略图"
+                        aria-label={chatCopy.imageThumbnails}
                       >
                         {files.map((item, index) => (
                           <button

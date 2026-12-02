@@ -200,6 +200,40 @@ test("files arrive at task completion and stay hidden for interrupted tasks", ()
   expect(failed[1]).toMatchObject({ message: { attachments: undefined } });
 });
 
+test("standalone completion evidence survives a failed turn", () => {
+  const file = {
+    id: "file",
+    name: "manifest.json",
+    size: 12,
+    path: "evidence/manifest.json",
+  };
+  const messages = [
+    message("user", "turn", [{ type: "text", text: "Run" }]),
+    message("assistant", "turn", [], {
+      stopReason: "error",
+      error: "429: quota",
+    }),
+    message("toolResult", "turn", [], {
+      turnId: undefined,
+      notice: { text: "Evidência de execução pronta" },
+      attachments: [file],
+    }),
+  ];
+  const items = chatTranscript(view(messages, { failed: true }));
+  expect(items).toContainEqual(
+    expect.objectContaining({
+      kind: "message",
+      message: expect.objectContaining({
+        notice: { text: "Evidência de execução pronta" },
+      }),
+    }),
+  );
+  expect(items.filter((item) => item.kind === "attachments")).toHaveLength(1);
+  expect(items).toContainEqual(
+    expect.objectContaining({ kind: "attachments", files: [file] }),
+  );
+});
+
 test("complete product messages and questions arrive immediately", () => {
   const messages = [
     message("user", "turn", []),

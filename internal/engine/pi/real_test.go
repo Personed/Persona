@@ -40,7 +40,7 @@ func TestRealPiIdleBotsHaveNoProcess(t *testing.T) {
 		if _, err := s.State(ctx); err != nil {
 			t.Fatal(err)
 		}
-		procs = append(procs, s.(*session).conn.proc)
+		procs = append(procs, s.(*session).conn.proc.(*Process))
 		_ = s.Close()
 	}
 	if live := e.Live(); live != 3 {

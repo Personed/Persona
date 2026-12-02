@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Work container constants shared with deploy/workspace.Dockerfile.
@@ -18,6 +19,7 @@ const (
 	SandboxWorker   = "/opt/persona/worker.mjs"
 	FirewallCommand = "/usr/local/sbin/persona-computer-egress"
 	ProxyURL        = "http://egress:3128"
+	NoProxyURL      = "127.0.0.1,localhost"
 
 	computerLabel = "persona.computer"
 	specLabel     = "persona.spec"
@@ -85,6 +87,8 @@ func (d *Docker) exists(ctx context.Context, filters ...string) (bool, error) {
 }
 
 type containerInfo struct {
+	ID    string
+	Image string
 	State struct {
 		Running bool
 		Health  *struct{ Status string }
@@ -93,6 +97,7 @@ type containerInfo struct {
 		User   string
 		Image  string
 		Labels map[string]string
+		Env    []string
 	}
 	HostConfig struct {
 		Privileged     bool
@@ -183,10 +188,57 @@ func (d *Docker) verify(info containerInfo) error {
 		mount := info.Mounts[mounts[0]]
 		ok = mount.Type == "volume" && mount.Name == c.Volume && mount.Destination == SandboxHome
 	}
+	if ok && c.Network == NetworkWeb {
+		environment := map[string]string{}
+		for _, item := range info.Config.Env {
+			name, value, found := strings.Cut(item, "=")
+			if found {
+				environment[name] = value
+			}
+		}
+		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+			ok = ok && environment[name] == ProxyURL
+		}
+		for _, name := range []string{"NO_PROXY", "no_proxy"} {
+			ok = ok && environment[name] == NoProxyURL
+		}
+	}
 	if !ok {
 		return ErrMismatch
 	}
 	return nil
+}
+
+// RuntimeMetadata identifies the exact container image and instance used for execution evidence.
+type RuntimeMetadata struct {
+	ContainerID string
+	ImageDigest string
+}
+
+// Evidence returns the live container identity without changing its lifecycle.
+// The image digest is a capability probe: Docker-compatible engines without
+// image inspection still yield the container ID and leave the digest empty.
+func (d *Docker) Evidence(ctx context.Context) (RuntimeMetadata, error) {
+	info, err := d.inspectContainer(ctx, d.config.Names().Container)
+	if err != nil {
+		return RuntimeMetadata{}, err
+	}
+	metadata := RuntimeMetadata{ContainerID: info.ID}
+	if strings.HasPrefix(info.Image, "sha256:") {
+		metadata.ImageDigest = info.Image
+	}
+	out, err := d.command(ctx, "docker", "image", "inspect", "--format", "{{json .RepoDigests}}", info.Image)
+	if err != nil {
+		return metadata, nil
+	}
+	var digests []string
+	if json.Unmarshal([]byte(out), &digests) != nil || len(digests) == 0 {
+		return metadata, nil
+	}
+	if _, digest, ok := strings.Cut(digests[0], "@"); ok {
+		metadata.ImageDigest = digest
+	}
+	return metadata, nil
 }
 
 // CheckNetwork verifies the egress policy without changing it: the proxy for web,
@@ -231,6 +283,9 @@ func (c DockerConfig) CreateArguments() []string {
 	if c.Network == NetworkWeb {
 		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 			args = append(args, "--env", name+"="+ProxyURL)
+		}
+		for _, name := range []string{"NO_PROXY", "no_proxy"} {
+			args = append(args, "--env", name+"="+NoProxyURL)
 		}
 	}
 	return append(args, "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,mode=1777", c.Image)
@@ -295,15 +350,24 @@ func (d *Docker) Start(ctx context.Context) error {
 	return err
 }
 
-// Stop stops the container and its egress proxy.
+// Stop stops the container and its egress proxy. Stop deliberately does not
+// require the container to match the current specification: operators must be
+// able to quarantine a stale or partially migrated computer before rebuilding it.
 func (d *Docker) Stop(ctx context.Context) error {
-	state, err := d.Inspect(ctx)
+	names := d.config.Names()
+	found, err := d.exists(ctx, "label="+computerLabel+"="+d.config.ID, "name=^/"+names.Container+"$")
 	if err != nil {
 		return err
 	}
-	if state == StateRunning {
-		if _, err := d.command(ctx, "docker", "container", "stop", "--time", "10", d.config.Names().Container); err != nil {
+	if found {
+		info, err := d.inspectContainer(ctx, names.Container)
+		if err != nil {
 			return err
+		}
+		if info.State.Running {
+			if _, err := d.command(ctx, "docker", "container", "stop", "--time", "10", names.Container); err != nil {
+				return err
+			}
 		}
 	}
 	if d.web != nil {

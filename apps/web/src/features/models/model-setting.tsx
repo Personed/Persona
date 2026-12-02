@@ -257,7 +257,7 @@ export function ModelSetting({
               <p role="status">{t("正在保存…")}</p>
             ) : settings.admin ? (
               <Button
-                variant="ghost"
+                variant="primary"
                 size="small"
                 disabled={locked}
                 onClick={() => setConfiguring(true)}

@@ -5,6 +5,10 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"io"
+
+	"github.com/Personed/Persona/internal/computer"
+	"github.com/Personed/Persona/internal/mcpserver"
 )
 
 // Model selects a provider model, matching the API's {provider, modelId}.
@@ -19,13 +23,22 @@ type SessionOptions struct {
 	// SessionID resumes an existing native session when set.
 	SessionID string
 	// WorkDir is on the Bot's bound work computer, not the service computer.
-	WorkDir       string
+	WorkDir string
+	// Target is the Bot's bound work computer. Engines that support remote
+	// execution use it to launch inside that computer; nil means the service
+	// computer compatibility path.
+	Target        computer.Target
 	Model         Model
 	ThinkingLevel string
 	SystemPrompt  string
 	// Tools are product tools declared to the engine (Pi reaches them through native MCP).
 	Tools []ToolSpec
 	Env   map[string]string
+	// MCPGateway is the task's product-tool endpoint. A remote engine relays it
+	// through Target so the endpoint remains on the work computer's loopback.
+	MCPGateway *mcpserver.Gateway
+	// Stderr receives the engine process diagnostics while the session runs.
+	Stderr io.Writer
 }
 
 // ToolSpec declares one product tool to the engine.

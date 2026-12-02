@@ -379,6 +379,20 @@ func TestDeliverNoticeAndConditionalRoutine(t *testing.T) {
 	}
 }
 
+func TestDeliverStandaloneLeavesActiveTurn(t *testing.T) {
+	f := newFixture(t, `{}`)
+	call := tools.Call{BotID: botID, TaskID: taskID, CallID: "evidence:exec", Name: "execution_evidence"}
+	if err := f.service.Deliver(t.Context(), call, delivery.Message{
+		Notice: &delivery.Notice{Text: "evidence"}, Standalone: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	messages := f.messages(t)
+	if len(messages) != 1 || messages[0].TurnID != nil {
+		t.Fatalf("messages = %+v", messages)
+	}
+}
+
 func TestGatewayServesAttachFile(t *testing.T) {
 	f := newFixture(t, `{}`)
 	ctx := t.Context()

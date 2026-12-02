@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { expect, test } from "vitest";
-import { modelDiagnostics } from "../src/runtime/model-diagnostics.ts";
+import {
+  modelDiagnostics,
+  modelFailure,
+} from "../src/runtime/model-diagnostics.ts";
 
 const models = builtinModels();
 const model = models.getModels("deepseek")[0];
@@ -137,4 +140,23 @@ test("observation preserves Pi response callbacks, content and cancellation", as
   await entered.promise;
   controller.abort();
   expect((await cancelled).stopReason).toBe("aborted");
+});
+
+test("modelFailure summarizes embedded provider status without raw JSON", () => {
+  const failure = modelFailure(
+    {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: JSON.stringify({
+        error: {
+          code: 429,
+          message: "Rate limit exceeded",
+          metadata: { previous_errors: [{ code: 429 }] },
+        },
+      }),
+    } as never,
+    "1:2",
+  );
+  expect(failure).toBe("模型服务限流〔1:2〕");
 });
