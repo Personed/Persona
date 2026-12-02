@@ -31,6 +31,8 @@ type RuntimeInfo struct {
 	ImageDigest  string          `json:"imageDigest,omitempty"`
 	Workspace    string          `json:"workspace,omitempty"`
 	GitCommit    string          `json:"gitCommit,omitempty"`
+	GitBranch    string          `json:"gitBranch,omitempty"`
+	GitDirty     *bool           `json:"gitDirty,omitempty"`
 	Network      string          `json:"network,omitempty"`
 	OS           string          `json:"os,omitempty"`
 	Arch         string          `json:"arch,omitempty"`

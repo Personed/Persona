@@ -278,44 +278,67 @@ func recordTestReports(recorder *evidence.Recording, root string, since time.Tim
 }
 
 // workspaceGitCommit records the exact workspace revision when it is a Git checkout.
-func workspaceGitCommit(ctx context.Context, dir string) string {
+func localGitState(ctx context.Context, dir string) workspaceGitState {
+	var state workspaceGitState
 	if dir == "" {
-		return ""
+		return state
 	}
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(probe, "git", "-C", dir, "rev-parse", "HEAD").Output()
 	if err != nil {
-		return ""
+		return state
 	}
-	commit := strings.TrimSpace(string(out))
-	if len(commit) != 40 {
-		return ""
+	state.Commit = strings.TrimSpace(string(out))
+	if len(state.Commit) != 40 {
+		return workspaceGitState{}
 	}
-	return commit
+	status, err := exec.CommandContext(probe, "git", "-C", dir, "status", "--short", "--branch").Output()
+	if err == nil {
+		lines := strings.Split(strings.TrimRight(string(status), "\n"), "\n")
+		if len(lines) > 0 {
+			branch, _, _ := strings.Cut(strings.TrimPrefix(lines[0], "## "), "...")
+			state.Branch = branch
+			state.Dirty = len(lines) > 1
+		}
+	}
+	return state
 }
 
-// remoteGitCommit records the workspace revision inside the actual work computer.
-func remoteGitCommit(ctx context.Context, target computer.Target, dir string) string {
+// remoteGitState records workspace revision state inside the actual work computer.
+type workspaceGitState struct {
+	Commit string
+	Branch string
+	Dirty  bool
+}
+
+func remoteGitState(ctx context.Context, target computer.Target, dir string) workspaceGitState {
+	var state workspaceGitState
 	if target == nil || dir == "" {
-		return ""
+		return state
 	}
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var stdout bytes.Buffer
-	process, err := target.Start(probe, computer.Command{Path: "git", Args: []string{"-C", dir, "rev-parse", "HEAD"}, Dir: dir, Stdout: &stdout})
+	process, err := target.Start(probe, computer.Command{Path: "sh", Args: []string{"-c", "git rev-parse HEAD 2>/dev/null && git status --short --branch 2>/dev/null", "persona-git-state"}, Dir: dir, Stdout: &stdout})
 	if err != nil {
-		return ""
+		return state
 	}
 	code, err := process.Wait()
 	if err != nil || code != 0 {
-		return ""
+		return state
 	}
-	commit := strings.TrimSpace(stdout.String())
-	if len(commit) != 40 {
-		return ""
+	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
+	if len(lines) == 0 || len(lines[0]) != 40 {
+		return state
 	}
-	return commit
+	state.Commit = lines[0]
+	if len(lines) > 1 {
+		branch, _, _ := strings.Cut(strings.TrimPrefix(lines[1], "## "), "...")
+		state.Branch = branch
+		state.Dirty = len(lines) > 2
+	}
+	return state
 }
 
 // SendInput is the send procedure's input.
@@ -978,10 +1001,21 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 		}
 		limitations := []string{}
 		remoteWorkspace := workComputer != nil && workComputer.Kind != "process"
+		var gitState workspaceGitState
 		if remoteWorkspace {
-			runtimeInfo.GitCommit = remoteGitCommit(ctx, workTarget, options.WorkDir)
+			gitState = remoteGitState(ctx, workTarget, options.WorkDir)
 		} else {
-			runtimeInfo.GitCommit = workspaceGitCommit(ctx, options.WorkDir)
+			gitState = localGitState(ctx, options.WorkDir)
+		}
+		gitInfo := &runtimeInfo
+		if workComputer != nil {
+			workComputer.Workspace = options.WorkDir
+			gitInfo = workComputer
+		}
+		gitInfo.GitCommit = gitState.Commit
+		gitInfo.GitBranch = gitState.Branch
+		if gitState.Commit != "" {
+			gitInfo.GitDirty = &gitState.Dirty
 		}
 		if workComputer != nil && workComputer.Kind != "process" {
 			if workComputer.ContainerID == "" {
