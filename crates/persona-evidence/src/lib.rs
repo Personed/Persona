@@ -548,13 +548,17 @@ impl Recorder {
                 selected.push(index);
             }
         }
-        if selected.len() > MAX_VIDEO_FRAMES {
-            let step = selected.len().div_ceil(MAX_VIDEO_FRAMES);
-            selected = selected.into_iter().step_by(step).collect();
-        }
-        let canvas = (
+        selected = sample_video_frames(selected, MAX_VIDEO_FRAMES);
+        let source_canvas = (
             self.frames[selected[0]].width,
             self.frames[selected[0]].height,
+        );
+        let scale = (960.0 / source_canvas.0 as f32)
+            .min(540.0 / source_canvas.1 as f32)
+            .min(1.0);
+        let canvas = (
+            ((source_canvas.0 as f32) * scale).round().max(1.0) as u32,
+            ((source_canvas.1 as f32) * scale).round().max(1.0) as u32,
         );
         let temp = self.dir.join("artifacts").join(format!(
             ".session-apng-{}-{}",
@@ -692,6 +696,26 @@ impl Recorder {
         )?;
         Ok(manifest)
     }
+}
+
+fn sample_video_frames(mut selected: Vec<usize>, max: usize) -> Vec<usize> {
+    let final_frame = selected.last().copied();
+    if selected.len() > max {
+        let step = selected.len().div_ceil(max);
+        selected = selected.into_iter().step_by(step).collect();
+    }
+    if let Some(frame) = final_frame {
+        if selected.last().copied() != Some(frame) {
+            if selected.len() >= max {
+                if let Some(last) = selected.last_mut() {
+                    *last = frame;
+                }
+            } else {
+                selected.push(frame);
+            }
+        }
+    }
+    selected
 }
 
 fn visual_difference(previous: &[u8], current: &[u8]) -> f32 {
@@ -1126,6 +1150,13 @@ mod tests {
         assert_eq!("persona-evidence/v1", stored["schema"]);
         assert_eq!("complete", stored["status"]);
         assert_eq!("kiri", stored["runtime"]["kind"]);
+    }
+
+    #[test]
+    fn video_sampling_preserves_the_final_changed_frame() {
+        let selected = sample_video_frames((0..122).collect(), MAX_VIDEO_FRAMES);
+        assert!(selected.len() <= MAX_VIDEO_FRAMES);
+        assert_eq!(Some(&121), selected.last());
     }
 
     #[test]
