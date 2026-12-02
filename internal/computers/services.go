@@ -126,6 +126,9 @@ func (s *services) workerFor(ctx context.Context, botID int64, service string) (
 			alive = !client.Lost()
 		}
 		if alive && s.records[key] == record.ID {
+			if err := target.ensureWorkDir(botID); err != nil {
+				return nil, "", err
+			}
 			return *w, target.workDir(botID), nil
 		}
 		_ = (*w).Close()
@@ -304,6 +307,9 @@ func (c *Catalog) Workspace(ctx context.Context, botID int64) (computer.Target, 
 			delete(s.records, key)
 		} else if client, ok := (*w).(*worker.Client); ok {
 			if !client.Lost() {
+				if err := target.ensureWorkDir(botID); err != nil {
+					return nil, "", err
+				}
 				return client, target.workDir(botID), nil
 			}
 			_ = client.Close()
