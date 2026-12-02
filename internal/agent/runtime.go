@@ -163,7 +163,7 @@ func recordRemoteTestReports(ctx context.Context, recorder *evidence.Recording, 
 	var stdout, stderr bytes.Buffer
 	process, err := target.Start(probe, computer.Command{
 		Path: "sh", Args: []string{"-c", script, "persona-evidence-find", root, strconv.FormatInt(since.Unix(), 10)},
-		Stdout: &stdout, Stderr: &stderr,
+		Dir: root, Stdout: &stdout, Stderr: &stderr,
 	})
 	if err == nil {
 		var code int

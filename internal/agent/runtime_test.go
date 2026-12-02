@@ -707,7 +707,7 @@ func TestRecordRemoteTestReportsReadsInsideWorkComputer(t *testing.T) {
 		output:   "/work/bots/1/out/junit.xml\n",
 	}
 	recordRemoteTestReports(context.Background(), recording, target, "/work/bots/1", since)
-	if target.command.Path != "sh" || !slices.Contains(target.command.Args, "/work/bots/1") {
+	if target.command.Path != "sh" || target.command.Dir != "/work/bots/1" || !slices.Contains(target.command.Args, "/work/bots/1") {
 		t.Fatalf("scan did not run inside the workspace target: %+v", target.command)
 	}
 	if err := recording.Finish("complete", nil, ""); err != nil {
