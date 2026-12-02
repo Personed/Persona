@@ -100,6 +100,17 @@ func (s *services) binding(ctx context.Context, botID int64, service string) (*R
 	return record, s.c.target(*record), nil
 }
 
+func kindFor(record *Record) computer.Kind {
+	switch record.Config.Kind {
+	case "process":
+		return computer.Local
+	case "controller":
+		return computer.Remote
+	default:
+		return computer.Sandbox
+	}
+}
+
 // workerFor opens (or reuses) the worker process for the Bot's computer.
 func (s *services) workerFor(ctx context.Context, botID int64, service string) (serviceWorker, string, error) {
 	record, target, err := s.binding(ctx, botID, service)
@@ -125,7 +136,7 @@ func (s *services) workerFor(ctx context.Context, botID int64, service string) (
 	if err != nil {
 		return nil, "", err
 	}
-	client, err := worker.Dial(ctx, transport, worker.Options{})
+	client, err := worker.Dial(ctx, transport, worker.Options{ID: record.ID, Name: record.Name, Kind: kindFor(record), WorkDir: workDir})
 	if err != nil {
 		return nil, "", err
 	}
@@ -304,14 +315,7 @@ func (c *Catalog) Workspace(ctx context.Context, botID int64) (computer.Target, 
 	if err != nil {
 		return nil, "", err
 	}
-	kind := computer.Sandbox
-	switch record.Config.Kind {
-	case "process":
-		kind = computer.Local
-	case "controller":
-		kind = computer.Remote
-	}
-	client, err := worker.Dial(ctx, transport, worker.Options{ID: record.ID, Name: record.Name, Kind: kind, WorkDir: workDir})
+	client, err := worker.Dial(ctx, transport, worker.Options{ID: record.ID, Name: record.Name, Kind: kindFor(record), WorkDir: workDir})
 	if err != nil {
 		return nil, "", err
 	}
