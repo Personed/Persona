@@ -298,7 +298,14 @@ func (c *Catalog) Workspace(ctx context.Context, botID int64) (computer.Target, 
 	if err != nil {
 		return nil, "", err
 	}
-	client, err := worker.Dial(ctx, transport, worker.Options{})
+	kind := computer.Sandbox
+	switch record.Config.Kind {
+	case "process":
+		kind = computer.Local
+	case "controller":
+		kind = computer.Remote
+	}
+	client, err := worker.Dial(ctx, transport, worker.Options{ID: record.ID, Name: record.Name, Kind: kind, WorkDir: workDir})
 	if err != nil {
 		return nil, "", err
 	}

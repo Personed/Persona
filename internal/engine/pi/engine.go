@@ -16,8 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/engine"
 	"github.com/Personed/Persona/internal/localmodels"
+	"github.com/Personed/Persona/internal/worker"
 )
 
 // RequestTimeout bounds one setup or control command, like the TypeScript handshake.
@@ -222,12 +224,10 @@ func (e *Engine) agentDir() string {
 // extension between native tool search and native MCP, with discovery off, as
 // worker.mjs does. Sessions fail closed: none are launched without one
 // readable file.
-func (e *Engine) extensions() ([]string, error) {
+func (e *Engine) extensionPaths() ([]string, error) {
 	if len(e.config.Extensions) == 0 {
 		return nil, errors.New("pi: approval/tool extension is not configured")
 	}
-	args := make([]string, 0, 2*len(e.config.Extensions)+5)
-	args = append(args, "--no-extensions", "--extension", "builtin:tool-search")
 	for _, path := range e.config.Extensions {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -236,9 +236,17 @@ func (e *Engine) extensions() ([]string, error) {
 		if info.IsDir() {
 			return nil, fmt.Errorf("pi: approval/tool extension %q is a directory", path)
 		}
+	}
+	return e.config.Extensions, nil
+}
+
+func extensionArgs(paths []string) []string {
+	args := make([]string, 0, 2*len(paths)+5)
+	args = append(args, "--no-extensions", "--extension", "builtin:tool-search")
+	for _, path := range paths {
 		args = append(args, "--extension", path)
 	}
-	return append(args, "--extension", "builtin:mcp"), nil
+	return append(args, "--extension", "builtin:mcp")
 }
 
 // transient runs one Pi without a session for a short exchange and stops it.
@@ -314,32 +322,9 @@ func (e *Engine) open(ctx context.Context, botID int64) (*conn, error) {
 	if !ok {
 		return nil, errors.New("pi: missing launch settings")
 	}
-	extensions, err := e.extensions()
+	extensions, err := e.extensionPaths()
 	if err != nil {
 		return nil, err
-	}
-	if err := e.syncLocalModels(ctx); err != nil {
-		return nil, err
-	}
-	args := append([]string{"--mode", "rpc"}, extensions...)
-	if e.config.SessionDir != "" {
-		args = append(args, "--session-dir", e.config.SessionDir)
-	}
-	if prompt := l.options.SystemPrompt; prompt != "" {
-		// A file keeps long instructions off the command line.
-		dir := filepath.Join(e.config.StateDir, "bots", strconv.FormatInt(botID, 10))
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, err
-		}
-		// Pi runs in WorkDir, so it needs an absolute path.
-		path, err := filepath.Abs(filepath.Join(dir, "instructions.md"))
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(path, []byte(prompt), 0o600); err != nil {
-			return nil, err
-		}
-		args = append(args, "--append-system-prompt", path)
 	}
 	env := make([]string, 0, len(l.options.Env)+1)
 	for k, v := range l.options.Env {
@@ -350,20 +335,110 @@ func (e *Engine) open(ctx context.Context, botID int64) (*conn, error) {
 	if l.options.Env["PERSONA_PI_MCP_URL"] == "" {
 		return nil, errors.New("pi: a session needs the Persona MCP gateway (PERSONA_PI_MCP_URL) so the approval extension loads")
 	}
-	path, err := writeTools(e.config.StateDir, botID, l.options)
-	if err != nil {
-		return nil, err
+
+	remote := l.options.Target != nil
+	if remote {
+		if info, err := l.options.Target.Info(ctx); err == nil && info.Kind == computer.Local {
+			remote = false
+		}
 	}
-	env = append(env, "PERSONA_PI_TOOLS="+path)
-	p, err := Start(Command{
-		Path:   e.config.Command,
-		Args:   append(args, e.config.Args...),
-		Dir:    l.options.WorkDir,
-		Env:    mergeEnv(e.config.Env, env),
-		Stderr: l.options.Stderr,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pi: start: %w", err)
+
+	var p processHandle
+	if !remote {
+		if err := e.syncLocalModels(ctx); err != nil {
+			return nil, err
+		}
+		args := append([]string{"--mode", "rpc"}, extensionArgs(extensions)...)
+		if e.config.SessionDir != "" {
+			args = append(args, "--session-dir", e.config.SessionDir)
+		}
+		if prompt := l.options.SystemPrompt; prompt != "" {
+			// A file keeps long instructions off the command line.
+			dir := filepath.Join(e.config.StateDir, "bots", strconv.FormatInt(botID, 10))
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, err
+			}
+			// Pi runs in WorkDir, so it needs an absolute path.
+			path, err := filepath.Abs(filepath.Join(dir, "instructions.md"))
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(path, []byte(prompt), 0o600); err != nil {
+				return nil, err
+			}
+			args = append(args, "--append-system-prompt", path)
+		}
+		path, err := writeTools(e.config.StateDir, botID, l.options)
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, "PERSONA_PI_TOOLS="+path)
+		p, err = Start(Command{
+			Path:   e.config.Command,
+			Args:   append(args, e.config.Args...),
+			Dir:    l.options.WorkDir,
+			Env:    mergeEnv(e.config.Env, env),
+			Stderr: l.options.Stderr,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("pi: start: %w", err)
+		}
+	} else {
+		launcher, ok := l.options.Target.(piLauncher)
+		if !ok {
+			return nil, errors.New("pi: work computer does not support native process launch")
+		}
+		opener, ok := l.options.Target.(piGatewayOpener)
+		if !ok {
+			return nil, errors.New("pi: work computer does not support the product tool gateway")
+		}
+		if l.options.MCPGateway == nil {
+			return nil, errors.New("pi: a remote session needs the Persona MCP gateway relay")
+		}
+		mount, err := opener.OpenGateway(ctx, l.options.MCPGateway)
+		if err != nil {
+			return nil, fmt.Errorf("pi: mount product tools on work computer: %w", err)
+		}
+		closeMount := true
+		defer func() {
+			if closeMount {
+				_ = mount.Close()
+			}
+		}()
+		remoteOptions := l.options
+		remoteOptions.Env = map[string]string{}
+		for key, value := range l.options.Env {
+			remoteOptions.Env[key] = value
+		}
+		remoteOptions.Env["PERSONA_PI_MCP_URL"] = mount.URL
+		remoteExtensions, sessionDir, promptPath, toolsPath, err := prepareRemoteLaunch(ctx, l.options.Target, l.options.WorkDir, remoteOptions, extensions)
+		if err != nil {
+			return nil, err
+		}
+		args := append([]string{"--mode", "rpc"}, extensionArgs(remoteExtensions)...)
+		args = append(args, "--session-dir", sessionDir)
+		if promptPath != "" {
+			args = append(args, "--append-system-prompt", promptPath)
+		}
+		overlay := mergeEnvMap(e.config.Env, l.options.Env)
+		overlay["PERSONA_PI_TOOLS"] = toolsPath
+		p, err = startRemote(ctx, launcher, worker.LaunchOptions{
+			Program:     e.config.Command,
+			Args:        append(args, e.config.Args...),
+			Dir:         l.options.WorkDir,
+			RuntimeHome: remoteRuntimeHome(ctx, l.options.Target, l.options.WorkDir),
+			Env:         overlay,
+			Gateway:     mount,
+			Stderr:      l.options.Stderr,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("pi: start on work computer: %w", err)
+		}
+		closeMount = false
+		go func() {
+			<-p.Done()
+			_ = mount.Close()
+		}()
 	}
 	c := &conn{proc: p, client: NewClient(p.Stdout(), p.Stdin()), launch: l.key, grace: e.config.StopGrace}
 	go c.pump()
@@ -382,16 +457,20 @@ func writeTools(stateDir string, botID int64, o engine.SessionOptions) (string, 
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(map[string]any{
+	data, err := toolsData(o)
+	if err != nil {
+		return "", err
+	}
+	return path, os.WriteFile(path, data, 0o600)
+}
+
+func toolsData(o engine.SessionOptions) ([]byte, error) {
+	return json.Marshal(map[string]any{
 		"url":                 o.Env["PERSONA_PI_MCP_URL"],
 		"tools":               o.Tools,
 		"servers":             []any{},
 		"sequentialFileTools": true,
 	})
-	if err != nil {
-		return "", err
-	}
-	return path, os.WriteFile(path, data, 0o600)
 }
 
 func launchKeyOf(o engine.SessionOptions) string {
@@ -402,7 +481,11 @@ func launchKeyOf(o engine.SessionOptions) string {
 	}
 	slices.Sort(env)
 	tools, _ := json.Marshal(o.Tools)
-	for _, part := range append([]string{o.WorkDir, o.SystemPrompt, string(tools)}, env...) {
+	target := "service"
+	if o.Target != nil {
+		target = fmt.Sprintf("work:%T", o.Target)
+	}
+	for _, part := range append([]string{o.WorkDir, o.SystemPrompt, string(tools), target}, env...) {
 		_, _ = fmt.Fprintf(h, "%d:%s", len(part), part)
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -431,7 +514,7 @@ func mergeEnv(base, overlay []string) []string {
 // conn is one Bot's Pi process. At most one session owns it at a time; frames
 // that arrive while nobody owns it are dropped.
 type conn struct {
-	proc   *Process
+	proc   processHandle
 	client *Client
 	launch string
 	grace  time.Duration

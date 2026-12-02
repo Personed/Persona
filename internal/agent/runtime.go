@@ -2,9 +2,9 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -898,12 +898,13 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	}
 	defer func() { _ = gateway.Close() }()
 	options := engine.SessionOptions{BotID: bot, SessionID: sessionID, SystemPrompt: instructions, Tools: specs,
-		Env: map[string]string{"PERSONA_PI_MCP_URL": gateway.URL}}
+		Env: map[string]string{"PERSONA_PI_MCP_URL": gateway.URL}, MCPGateway: gateway}
 	var workTarget computer.Target
 	if r.workspace != nil {
 		if workTarget, options.WorkDir, err = r.workspace(ctx, bot); err != nil {
 			return err.Error()
 		}
+		options.Target = workTarget
 	}
 	if config.Model != nil {
 		if provider, model, ok := strings.Cut(*config.Model, "/"); ok {
