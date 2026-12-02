@@ -440,11 +440,19 @@ func (t *stageTarget) Observe(context.Context, string) (computer.Observation, er
 }
 func (t *stageTarget) Close() error { return nil }
 
-func TestMergeEnvMapInheritsProcessEnvironmentWhenBaseIsNil(t *testing.T) {
+func TestMergeEnvMapForwardsOnlyExplicitProcessEnvironment(t *testing.T) {
+	t.Setenv("PERSONA_PI_FORWARD_ENV", "PERSONA_TEST_PROVIDER_KEY")
 	t.Setenv("PERSONA_TEST_PROVIDER_KEY", "secret-placeholder")
+	t.Setenv("PERSONA_TEST_PRIVATE", "secret-placeholder")
 	merged := mergeEnvMap(nil, map[string]string{"PERSONA_PI_MCP_URL": "http://127.0.0.1/mcp"})
-	if merged["PERSONA_TEST_PROVIDER_KEY"] != "secret-placeholder" || merged["PERSONA_PI_MCP_URL"] != "http://127.0.0.1/mcp" {
-		t.Fatalf("remote environment did not merge process environment and overlay: %+v", merged)
+	if merged["PERSONA_TEST_PROVIDER_KEY"] != "secret-placeholder" {
+		t.Fatal("explicitly forwarded environment variable missing")
+	}
+	if _, ok := merged["PERSONA_TEST_PRIVATE"]; ok {
+		t.Fatal("unlisted service environment variable reached the work computer")
+	}
+	if merged["PERSONA_PI_MCP_URL"] != "http://127.0.0.1/mcp" {
+		t.Fatal("session environment overlay missing")
 	}
 }
 

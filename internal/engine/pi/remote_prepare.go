@@ -73,11 +73,33 @@ func envMap(pairs []string) map[string]string {
 
 func mergeEnvMap(base []string, overlay map[string]string) map[string]string {
 	if base == nil {
-		base = os.Environ()
+		base = forwardedRemoteEnv()
 	}
 	out := envMap(base)
 	for key, value := range overlay {
 		out[key] = value
+	}
+	return out
+}
+
+// forwardedRemoteEnv copies only service variables the operator explicitly
+// authorizes for isolated work computers. Model credentials often live in the
+// service environment, but the remote computer is a separate trust boundary.
+func forwardedRemoteEnv() []string {
+	names := strings.Split(os.Getenv("PERSONA_PI_FORWARD_ENV"), ",")
+	if len(names) == 0 {
+		return nil
+	}
+	environment := envMap(os.Environ())
+	out := []string{}
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if value, ok := environment[name]; ok {
+			out = append(out, name+"="+value)
+		}
 	}
 	return out
 }
