@@ -77,7 +77,7 @@ export async function buildRuntime(runtime) {
     name: "persona-external-dependencies",
     setup(build) {
       build.onResolve({ filter: /^[^./]/ }, (args) =>
-        args.path.startsWith("@persona/") || /^[a-zA-Z]:[/]/.test(args.path)
+        args.path.startsWith("@persona/") || /^[a-zA-Z]:[\\/]/.test(args.path)
           ? undefined
           : { path: args.path, external: true },
       );
