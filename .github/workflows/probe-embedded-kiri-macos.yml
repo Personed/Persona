@@ -1,0 +1,101 @@
+name: macOS embedded Kiri feasibility
+on:
+  push:
+    branches: [probe/persona-embedded-kiri]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            sha: efa89acd6fa0223b417a23d36e86eaa3f03c32f5ec348b15ab9a0ac703ef1282
+          - runner: macos-15-intel
+            arch: x86_64
+            sha: 3e5edd4b944a5de487cdecf3c3900e5c072e4744a58cb121817aeb9b6953e03d
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Check the pinned engine in a private bundle
+        env:
+          ARCH: ${{ matrix.arch }}
+          KIRI_SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          version=0.3.0
+          test "$(uname -m)" = "$ARCH"
+          root="$(mktemp -d /tmp/persona-kiri.XXXXXX)"
+          daemon=""
+          mounted=0
+          cleanup() {
+            if [ -n "$daemon" ]; then
+              kill -TERM "$daemon" 2>/dev/null || true
+              for _ in {1..15}; do
+                kill -0 "$daemon" 2>/dev/null || break
+                sleep 1
+              done
+              kill -KILL "$daemon" 2>/dev/null || true
+              wait "$daemon" 2>/dev/null || true
+            fi
+            if [ "$mounted" -eq 1 ]; then
+              hdiutil detach "$root/mount" >/dev/null || true
+            fi
+            rm -rf "$root"
+          }
+          trap cleanup EXIT
+          dmg="$root/Kiri.dmg"
+          curl -fsSL --retry 3 --max-time 120 \
+            "https://github.com/libracoder/kiri/releases/download/v${version}/Kiri-${version}-${ARCH}.dmg" -o "$dmg"
+          printf '%s  %s\n' "$KIRI_SHA" "$dmg" | shasum -a 256 -c -
+          mkdir -m 700 "$root/mount" "$root/home"
+          hdiutil attach -readonly -nobrowse -mountpoint "$root/mount" "$dmg"
+          mounted=1
+          source="$root/mount/Kiri.app"
+          codesign --verify --deep --strict "$source"
+          test -f "$source/Contents/Resources/KERNEL_SOURCE_OFFER.md"
+          test -f "$source/Contents/Resources/NOTICE"
+          app="$root/Persona.app/Contents/Helpers/PersonaKiri.app"
+          mkdir -p "$(dirname "$app")"
+          ditto "$source" "$app"
+          exe="$app/Contents/MacOS/kiri"
+          plist="$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.kiri.app.persona' "$plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleName Persona Kiri' "$plist"
+          codesign --display --entitlements - "$source/Contents/MacOS/kiri" > "$root/vendor-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.virtualization' "$root/vendor-entitlements.plist")" = true
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' > "$root/virtualization.plist"
+          codesign --force --sign - --entitlements "$root/virtualization.plist" "$app"
+          codesign --verify --deep --strict "$app"
+          "$exe" --version
+          test "$(sysctl -n kern.hv_support 2>/dev/null || true)" = 1 || {
+            echo "::error::Runner cannot validate Kiri's Linux VM; use a physical macOS 15 host."
+            exit 1
+          }
+          export HOME="$root/home"
+          export KIRI_NO_FINDER=1
+          export KIRI_SOCKET="$HOME/.kiri-persona/run/docker.sock"
+          unset DOCKER_HOST DOCKER_CONTEXT
+          "$exe" daemon > "$root/daemon.log" 2>&1 &
+          daemon=$!
+          ready=0
+          for _ in {1..45}; do
+            kill -0 "$daemon" 2>/dev/null || break
+            if [ -S "$KIRI_SOCKET" ] && curl -fsS --max-time 1 --unix-socket "$KIRI_SOCKET" http://localhost/_ping | grep -qx OK; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            tail -n 35 "$root/daemon.log"
+            exit 1
+          fi
+          # An API response alone does not prove hardware virtualization.
+          "$exe" run --rm --network none --mount "type=bind,src=$KIRI_SOCKET,dst=/run/engine.sock" \
+            docker.io/library/alpine:3.22 sh -ec 'test -S /run/engine.sock; echo PERSONA_KIRI_GUEST_OK'
+          test ! -e "$HOME/.kiri"
+          test ! -e "$HOME/.docker"
+          test ! -e "$HOME/Library/LaunchAgents"
