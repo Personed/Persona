@@ -301,7 +301,6 @@ async function launch(frame) {
 
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let changing = Promise.resolve();
-let diagnosticStage = "parse";
 lines.on("line", (line) => {
   if (line === '{"type":"stop"}') {
     void close(true).finally(() => {
@@ -314,9 +313,7 @@ lines.on("line", (line) => {
     .then(async () => {
       if (Buffer.byteLength(line) > 16 * 1024 * 1024)
         throw new Error("Frame too large");
-      diagnosticStage = "parse";
       const frame = JSON.parse(line);
-      diagnosticStage = ["configure", "launch", "input", "http"].includes(frame.type) ? frame.type : "other";
       if (frame.type === "configure") await configure(frame);
       else if (frame.type === "launch") await launch(frame);
       else if (frame.type === "input") child?.stdin.write(frame.data);
@@ -403,9 +400,7 @@ lines.on("line", (line) => {
       emit({
         type: "failure",
         code: error.code,
-        message: "引擎连接未完成。请检查工作电脑。 Persona-QA stage=" + diagnosticStage
-          + " code=" + (/^[A-Z][A-Z0-9_]{0,39}$/.test(String(error?.code ?? "")) ? error.code : "none")
-          + " kind=" + (error instanceof TypeError ? "TypeError" : error instanceof SyntaxError ? "SyntaxError" : "Error"),
+        message: "引擎连接未完成。请检查工作电脑。",
       });
       await close();
       lines.close();

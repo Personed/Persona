@@ -1,5 +1,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import { readClaudeAccount } from "./claude-account.ts";
+import { managedEngineInstall, resolveDefaultEngineCommand } from "./engine-command.ts";
 import type { EngineExecution } from "./execution.ts";
 import { type EngineLoginInput, EngineLogins } from "./logins.ts";
 import type { EngineModelCatalog } from "./model-catalog.ts";
@@ -285,8 +286,7 @@ export class EngineConnections {
       );
       const { home } = await worker.ready;
       const provider = engineProvider(config.provider);
-      const prefix = `${home}/runtime/${provider.id}/${provider.package.slice(provider.package.lastIndexOf("@") + 1)}`;
-      const command = `${prefix}/node_modules/.bin/${provider.command}`;
+      const { prefix, command } = managedEngineInstall(home, provider);
       const scope = `${await this.execution.computers.computerId(botId, context)}:${prefix}`;
       if (this.installations.has(scope)) {
         await worker.close();
@@ -389,15 +389,11 @@ export class EngineConnections {
     try {
       const provider = engineProvider(config.provider);
       const command = config.command || provider.command;
-      let path = worker.resolve ? await worker.resolve(command) : command;
-      if (
-        !path &&
-        worker.resolve &&
-        config.command &&
-        config.command !== provider.command &&
-        provider.command
-      )
-        path = await worker.resolve(provider.command);
+      let path = config.command && config.command !== provider.command
+        ? (worker.resolve ? await worker.resolve(command) : command)
+        : await resolveDefaultEngineCommand(worker, provider);
+      if (!path && config.command && config.command !== provider.command && provider.command)
+        path = await resolveDefaultEngineCommand(worker, provider);
       if (!path) return { available: false, version: null, path: null };
       if (config.provider === "acp")
         return { available: true, version: null, path };

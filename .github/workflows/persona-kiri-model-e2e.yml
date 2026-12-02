@@ -15,6 +15,7 @@ jobs:
           node-version-file: .node-version
       - uses: pnpm/action-setup@v6.1.0
       - run: pnpm install --frozen-lockfile
+      - run: node --test packages/agent/test/engine-command.test.ts
       - run: pnpm exec playwright install chromium --only-shell --with-deps
       - name: Start pinned Kiri on disposable runner
         run: |
