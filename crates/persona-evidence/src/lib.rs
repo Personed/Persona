@@ -393,12 +393,13 @@ impl Recorder {
         // The blob is content-addressed and deduplicated, but a different kind
         // for the same bytes is a separate logical artifact. In particular a
         // command output can also be the JUnit report that must be delivered.
-        let duplicate_kind = self
+        let existing_kind_id = self
             .artifacts
             .iter()
-            .any(|item| item.sha256 == hash && item.kind == kind);
-        let mut record_id = hash.clone();
-        if !duplicate_kind {
+            .find(|item| item.sha256 == hash && item.kind == kind)
+            .map(|item| item.id.clone());
+        let mut record_id = existing_kind_id.clone().unwrap_or_else(|| hash.clone());
+        if existing_kind_id.is_none() {
             if self.artifacts.iter().any(|item| item.sha256 == hash) {
                 record_id = format!("{hash}-{kind}");
                 let mut suffix = 2;
@@ -429,7 +430,7 @@ impl Recorder {
         let is_screenshot = kind == "screenshot";
         self.event(
             "artifact",
-            json!({"id":record_id,"kind":kind.clone(),"name":name.clone(),"bytes":bytes,"callId":call_id.clone()}),
+            json!({"id":record_id.clone(),"kind":kind.clone(),"name":name.clone(),"bytes":bytes,"callId":call_id.clone()}),
             now_unix_ms(),
         )?;
         if is_screenshot {
@@ -441,7 +442,7 @@ impl Recorder {
                 );
             }
         }
-        Ok(hash)
+        Ok(record_id)
     }
 
     fn blob_path(&self, hash: &str) -> PathBuf {
@@ -1183,21 +1184,26 @@ mod tests {
         let dir = tempdir("record").join("exec-kinds");
         let mut recorder = Recorder::create(&dir, meta()).unwrap();
         let data = br#"<testsuite tests="1"/>"#;
-        for kind in ["trace", "test-report"] {
-            recorder
-                .artifact(
-                    ArtifactMeta {
-                        kind: kind.into(),
-                        name: format!("{kind}.xml"),
-                        mime_type: "application/xml".into(),
-                        call_id: String::new(),
-                        source: json!({}),
-                    },
-                    data.len() as u64,
-                    &data[..],
-                )
-                .unwrap();
+        let mut ids = vec![];
+        for kind in ["trace", "test-report", "test-report"] {
+            ids.push(
+                recorder
+                    .artifact(
+                        ArtifactMeta {
+                            kind: kind.into(),
+                            name: format!("{kind}.xml"),
+                            mime_type: "application/xml".into(),
+                            call_id: String::new(),
+                            source: json!({}),
+                        },
+                        data.len() as u64,
+                        &data[..],
+                    )
+                    .unwrap(),
+            );
         }
+        assert_ne!(ids[0], ids[1]);
+        assert_eq!(ids[1], ids[2]);
         let manifest = recorder.finish("complete", Some(0), None).unwrap();
         let trace = manifest
             .artifacts
