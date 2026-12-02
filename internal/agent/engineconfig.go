@@ -114,6 +114,7 @@ func (r *Runtime) workspaceComputerID(ctx context.Context, bot int64) string {
 	return info.ID
 }
 
+// Inspect checks the configured engine on the Bot's current work computer.
 func (r *Runtime) Inspect(ctx context.Context, bot int64, config EngineConfig) (EngineInspection, error) {
 	computerID := r.workspaceComputerID(ctx, bot)
 	result := r.inspect(ctx, bot, config)
