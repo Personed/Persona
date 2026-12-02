@@ -1,0 +1,80 @@
+name: Kiri model picker integration
+on:
+  push:
+    branches: [probe/persona-kiri-model-picker]
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v6.1.0
+      - run: pnpm install --frozen-lockfile
+      - name: Start pinned Kiri on disposable runner
+        run: |
+          sudo apt-get update
+          sh deploy/install-kiri.sh
+          sudo kiri host-access "$(id -un)"
+          sudo chgrp "$(id -gn)" /run/kiri/docker.sock
+          kiri info --format '{{.OSType}}'
+      - name: Start packaged-style stack and inspect four harnesses
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { mkdtemp, readFile } from "node:fs/promises";
+          import { tmpdir } from "node:os";
+          import { join, resolve } from "node:path";
+          import { LocalStack } from "./packages/hosting/src/stack.ts";
+          import { releaseSchema } from "./packages/hosting/src/install.ts";
+          const release = releaseSchema.parse(JSON.parse(await readFile("deploy/release.json", "utf8")));
+          for (const key of ["serviceBuild", "workBuild", "proxyBuild"])
+            if (release[key]) release[key].context = resolve(release[key].context);
+          const dir = await mkdtemp(join(tmpdir(), "persona-models-"));
+          const stack = new LocalStack(dir, release, undefined, undefined, "kiri");
+          try {
+            const { origin } = await stack.start((p) => console.log(p.phase), AbortSignal.timeout(23 * 60_000));
+            const { token } = await stack.pair();
+            async function rpc(path, json) {
+              const response = await fetch(`${origin}/rpc/${path}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Origin: origin, Cookie: `persona_session=${token}` },
+                body: JSON.stringify({ json }),
+                signal: AbortSignal.timeout(120_000),
+              });
+              const payload = await response.json();
+              assert.equal(response.status, 200, `${path}: ${response.status} ${payload.json?.code ?? ""}`);
+              return payload.json;
+            }
+            const [bot] = await rpc("bots/list", {});
+            assert.ok(bot?.id > 0, "default Bot missing");
+            const errors = [];
+            for (const provider of ["pi", "codex", "claude", "opencode"]) {
+              try {
+                const result = await rpc("engines/inspect", { botId: bot.id, config: { provider, model: null }, refresh: true });
+                assert.equal(typeof result.ready, "boolean");
+                assert.ok(Array.isArray(result.models));
+                console.log("harness checked:", provider, "ready:", result.ready, "models:", result.models.length);
+              } catch (error) {
+                errors.push(`${provider}: ${error.message}`);
+              }
+            }
+            assert.deepEqual(errors, []);
+          } catch (error) {
+            if (typeof error.cause?.stderr === "string")
+              console.error(error.cause.stderr.slice(-2400));
+            throw error;
+          } finally {
+            await stack.stop();
+          }
+          JS
+      - name: Report only container states and engine errors
+        if: failure()
+        run: |
+          kiri ps --all --filter name=persona --format '{{.Names}} {{.Image}} {{.Status}}' || true
+          sudo journalctl -u kiri -n 140 --no-pager | grep -Ei 'error|failed|denied' | tail -25 || true
