@@ -53,6 +53,15 @@ jobs:
             }
             const [bot] = await rpc("bots/list", {});
             assert.ok(bot?.id > 0, "default Bot missing");
+            const binding = await rpc("computer/get", { botId: bot.id });
+            const provisioned = await rpc("computer/prepare", {
+              botId: bot.id, mode: "dedicated", revision: binding.revision,
+              requestId: crypto.randomUUID(),
+            });
+            assert.ok(provisioned.computer?.authorized, "work computer not authorized");
+            assert.equal(provisioned.computer?.scope?.kind, "dedicated");
+            assert.equal(provisioned.computer?.state, "running");
+            console.log("dedicated Bot computer ready");
             const errors = [];
             for (const provider of ["pi", "codex", "claude", "opencode"]) {
               try {
