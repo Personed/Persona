@@ -38,6 +38,13 @@ impl OwnedProcess {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+            // The desktop owns and monitors this background Node process via pipes.
+            command.creation_flags(CREATE_NO_WINDOW.0);
+        }
         let child = command
             .arg(script)
             .stdin(Stdio::piped())
