@@ -11,6 +11,7 @@ import (
 
 	"github.com/Personed/Persona/internal/agent"
 	"github.com/Personed/Persona/internal/computer"
+	"github.com/Personed/Persona/internal/mcpserver"
 	"github.com/Personed/Persona/internal/rpc"
 	"github.com/Personed/Persona/internal/worker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -433,6 +434,17 @@ func (t *workspaceTarget) ReadFile(ctx context.Context, path string) (io.ReadClo
 
 func (t *workspaceTarget) WriteFile(ctx context.Context, path string, data io.Reader) error {
 	return t.client.WriteFile(ctx, path, data)
+}
+
+// Launch and OpenGateway preserve the worker client's native-Pi capabilities
+// through the workspace wrapper; remote engine inspection and the task MCP
+// relay both type-assert these interfaces.
+func (t *workspaceTarget) Launch(ctx context.Context, options worker.LaunchOptions) (computer.Process, error) {
+	return t.client.Launch(ctx, options)
+}
+
+func (t *workspaceTarget) OpenGateway(ctx context.Context, gateway *mcpserver.Gateway) (*worker.Gateway, error) {
+	return t.client.OpenGateway(ctx, gateway)
 }
 
 func (t *workspaceTarget) serviceEnabled(ctx context.Context, service string) error {
