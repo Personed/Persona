@@ -926,6 +926,35 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	return failure
 }
 
+// evidenceEventPayload keeps engine ordering and metadata without duplicating
+// image bytes already stored as screenshot artifacts.
+func evidenceEventPayload(frame json.RawMessage) any {
+	var value any
+	if json.Unmarshal(frame, &value) != nil {
+		return map[string]any{"invalidJsonBytes": len(frame)}
+	}
+	var redact func(any)
+	redact = func(current any) {
+		switch item := current.(type) {
+		case map[string]any:
+			if kind, _ := item["type"].(string); kind == "image" {
+				if data, ok := item["data"].(string); ok && len(data) > 1024 {
+					item["data"] = map[string]any{"evidenceInlineOmittedBytes": len(data)}
+				}
+			}
+			for _, child := range item {
+				redact(child)
+			}
+		case []any:
+			for _, child := range item {
+				redact(child)
+			}
+		}
+	}
+	redact(value)
+	return value
+}
+
 // consume projects the session's Pi frames until the prompt settles, and
 // sends the failure ("" when the answer stopped normally).
 func (r *Runtime) consume(ctx context.Context, session engine.Session, emit func(map[string]any), recorder *evidence.Recording) <-chan string {
@@ -934,7 +963,7 @@ func (r *Runtime) consume(ctx context.Context, session engine.Session, emit func
 		var projection pi.Projection
 		for event := range session.Events() {
 			if recorder != nil {
-				_ = recorder.Event("engine_raw", event.Data)
+				_ = recorder.Event("engine_raw", evidenceEventPayload(event.Data))
 			}
 			if ctx.Err() != nil {
 				return

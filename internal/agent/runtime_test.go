@@ -618,3 +618,18 @@ func TestConditionalRoutineStaysOutOfPreview(t *testing.T) {
 		t.Fatalf("preview = %q", preview)
 	}
 }
+
+func TestEvidenceEventPayloadOmitsDuplicateImageBytes(t *testing.T) {
+	large := strings.Repeat("a", 2048)
+	payload := evidenceEventPayload(json.RawMessage(`{"result":{"content":[{"type":"image","data":"` + large + `"},{"type":"text","text":"ok"}]}}`))
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), large) {
+		t.Fatal("image bytes were duplicated into evidence events")
+	}
+	if !strings.Contains(string(encoded), "evidenceInlineOmittedBytes") || !strings.Contains(string(encoded), "ok") {
+		t.Fatalf("image metadata or text was lost: %s", encoded)
+	}
+}
