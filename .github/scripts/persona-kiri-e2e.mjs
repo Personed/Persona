@@ -62,6 +62,7 @@ try {
     await writeFile("/home/persona/persona-e2e-endpoint.mjs", \`
       import { createServer } from "node:http";
       const id = "chatcmpl-fixture";
+      const separator = String.fromCharCode(10, 10);
       createServer(async (req, res) => {
         if (req.url === "/health") { res.end("ok"); return; }
         if (req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
@@ -71,11 +72,12 @@ try {
         for (const choice of [
           { index: 0, delta: { role: "assistant", content: "${marker}" }, finish_reason: null },
           { index: 0, delta: {}, finish_reason: "stop" },
-        ]) res.write("data: " + JSON.stringify({ ...common, choices: [choice] }) + "\\n\\n");
-        res.end("data: [DONE]\\n\\n");
+        ]) res.write("data: " + JSON.stringify({ ...common, choices: [choice] }) + separator);
+        res.end("data: [DONE]" + separator);
       }).listen(31415, "127.0.0.1");
     \`);
   `);
+  execKiri(["exec", "--user", "1000:1000", container, "node", "--check", "/home/persona/persona-e2e-endpoint.mjs"]);
   execKiri(["exec", "-d", "--user", "1000:1000", container, "node", "/home/persona/persona-e2e-endpoint.mjs"]);
   for (let i = 0; i < 20; i++) {
     try {
