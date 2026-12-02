@@ -632,4 +632,13 @@ func TestEvidenceEventPayloadOmitsDuplicateImageBytes(t *testing.T) {
 	if !strings.Contains(string(encoded), "evidenceInlineOmittedBytes") || !strings.Contains(string(encoded), "ok") {
 		t.Fatalf("image metadata or text was lost: %s", encoded)
 	}
+
+	nativeRead := evidenceEventPayload(json.RawMessage(`{"type":"tool_execution_end","toolName":"read","result":{"content":[{"type":"image","data":"` + large + `"}]}}`))
+	encoded, err = json.Marshal(nativeRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), large) {
+		t.Fatal("native read image bytes needed as the only evidence copy were omitted")
+	}
 }

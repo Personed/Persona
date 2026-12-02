@@ -933,11 +933,18 @@ func evidenceEventPayload(frame json.RawMessage) any {
 	if json.Unmarshal(frame, &value) != nil {
 		return map[string]any{"invalidJsonBytes": len(frame)}
 	}
+	preserveNativeImages := false
+	if object, ok := value.(map[string]any); ok {
+		// Pi's native read tool does not pass through the computer evidence registry.
+		// Keep its image bytes inline; computer/MCP screenshots are already artifacts.
+		toolName, _ := object["toolName"].(string)
+		preserveNativeImages = toolName == "read"
+	}
 	var redact func(any)
 	redact = func(current any) {
 		switch item := current.(type) {
 		case map[string]any:
-			if kind, _ := item["type"].(string); kind == "image" {
+			if kind, _ := item["type"].(string); kind == "image" && !preserveNativeImages {
 				if data, ok := item["data"].(string); ok && len(data) > 1024 {
 					item["data"] = map[string]any{"evidenceInlineOmittedBytes": len(data)}
 				}
