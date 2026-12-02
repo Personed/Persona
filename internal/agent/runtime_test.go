@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
@@ -12,7 +14,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/engine"
+	"github.com/Personed/Persona/internal/evidence"
 	"github.com/Personed/Persona/internal/memory"
 	"github.com/Personed/Persona/internal/store"
 	"github.com/Personed/Persona/internal/tools"
@@ -640,5 +644,82 @@ func TestEvidenceEventPayloadOmitsDuplicateImageBytes(t *testing.T) {
 	}
 	if !strings.Contains(string(encoded), large) {
 		t.Fatal("native read image bytes needed as the only evidence copy were omitted")
+	}
+}
+
+type reportProcess struct{}
+
+func (reportProcess) Wait() (int, error) { return 0, nil }
+func (reportProcess) Kill() error        { return nil }
+
+type reportTarget struct {
+	files    map[string][]byte
+	modTimes map[string]int64
+	output   string
+	command  computer.Command
+}
+
+func (t *reportTarget) Info(context.Context) (computer.Info, error) {
+	return computer.Info{OS: "linux"}, nil
+}
+func (t *reportTarget) Start(_ context.Context, command computer.Command) (computer.Process, error) {
+	t.command = command
+	_, _ = io.WriteString(command.Stdout, t.output)
+	return reportProcess{}, nil
+}
+func (t *reportTarget) Stat(_ context.Context, path string) (computer.FileInfo, error) {
+	data, ok := t.files[path]
+	if !ok {
+		return computer.FileInfo{}, fs.ErrNotExist
+	}
+	return computer.FileInfo{Path: path, Size: int64(len(data)), ModTime: t.modTimes[path], Links: 1}, nil
+}
+func (t *reportTarget) ReadFile(_ context.Context, path string) (io.ReadCloser, error) {
+	data, ok := t.files[path]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return io.NopCloser(strings.NewReader(string(data))), nil
+}
+func (t *reportTarget) WriteFile(context.Context, string, io.Reader) error { return nil }
+func (t *reportTarget) Execute(context.Context, computer.Action) (computer.Observation, error) {
+	return computer.Observation{}, nil
+}
+func (t *reportTarget) Observe(context.Context, string) (computer.Observation, error) {
+	return computer.Observation{}, nil
+}
+func (t *reportTarget) Close() error { return nil }
+
+func TestRecordRemoteTestReportsReadsInsideWorkComputer(t *testing.T) {
+	if evidence.DiscoverProgram() == "" {
+		t.Skip("persona-evidence binary is not built")
+	}
+	service := evidence.NewService(t.TempDir(), "")
+	recording, err := service.Start(context.Background(), evidence.ExecutionMeta{BotID: 1, TaskID: 2, Runtime: evidence.RuntimeInfo{Kind: "kiri"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Unix(1000, 0)
+	report := []byte(`<testsuite tests="2"/>`)
+	target := &reportTarget{
+		files:    map[string][]byte{"/work/bots/1/out/junit.xml": report},
+		modTimes: map[string]int64{"/work/bots/1/out/junit.xml": since.UnixMilli() + 1},
+		output:   "/work/bots/1/out/junit.xml\n",
+	}
+	recordRemoteTestReports(context.Background(), recording, target, "/work/bots/1", since)
+	if target.command.Path != "sh" || !slices.Contains(target.command.Args, "/work/bots/1") {
+		t.Fatalf("scan did not run inside the workspace target: %+v", target.command)
+	}
+	if err := recording.Finish("complete", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := evidence.ReadManifest(recording.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(manifest.Artifacts, func(artifact evidence.ArtifactRecord) bool {
+		return artifact.Kind == "test-report" && artifact.Bytes == int64(len(report))
+	}) {
+		t.Fatalf("remote test report missing from manifest: %+v", manifest.Artifacts)
 	}
 }

@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Personed/Persona/internal/approval"
+	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/engine"
 	"github.com/Personed/Persona/internal/engine/pi"
 	"github.com/Personed/Persona/internal/evidence"
@@ -54,7 +57,7 @@ type RuntimeOptions struct {
 	Memory *memory.Service
 	// Workspace returns the Bot's working directory on its work computer,
 	// where each native session runs; nil leaves the engine's default.
-	Workspace func(ctx context.Context, botID int64) (string, error)
+	Workspace func(ctx context.Context, botID int64) (computer.Target, string, error)
 	// Evidence records execution proof when the Rust recorder is installed.
 	Evidence *evidence.Service
 	// EvidenceEnvironment describes the real work computer for the proof manifest.
@@ -76,7 +79,7 @@ type Runtime struct {
 	tools        tools.Registry
 	approvals    *approval.Service
 	memory       *memory.Service
-	workspace    func(ctx context.Context, botID int64) (string, error)
+	workspace    func(ctx context.Context, botID int64) (computer.Target, string, error)
 	evidence     *evidence.Service
 	environment  func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
 	evidenceDone func(ctx context.Context, botID, taskID int64, dir string) error
@@ -126,6 +129,80 @@ func NewRuntime(a *Agent, opts RuntimeOptions) *Runtime {
 func (r *Runtime) Native() bool { return r.native }
 
 func (r *Runtime) ms() int64 { return r.now().UnixMilli() }
+
+func testReportMIME(name string) string {
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".json") {
+		return "application/json"
+	}
+	if name == "lcov.info" {
+		return "text/plain"
+	}
+	return "application/xml"
+}
+
+func storeTestReport(recorder *evidence.Recording, index int, name, workspacePath, mime string, data []byte) bool {
+	ext := filepath.Ext(name)
+	if ext == "" {
+		ext = ".txt"
+	}
+	source, _ := json.Marshal(map[string]any{"workspacePath": filepath.ToSlash(workspacePath)})
+	return recorder.Artifact(evidence.ArtifactMeta{
+		Kind: "test-report", Name: fmt.Sprintf("test-report-%d%s", index, ext), MimeType: mime, Source: source,
+	}, data) == nil
+}
+
+// recordRemoteTestReports finds and reads reports inside the actual work computer.
+func recordRemoteTestReports(ctx context.Context, recorder *evidence.Recording, target computer.Target, root string, since time.Time) {
+	if recorder == nil || target == nil || root == "" {
+		return
+	}
+	script := `root="$1"; since="$2"; find "$root" \( -type d \( -name .git -o -name node_modules -o -name target \) -prune \) -o -type f -size -1048577c -newermt "@$since" \( -iname 'junit*.xml' -o -iname 'report.xml' -o -iname 'coverage-final.json' -o -iname 'lcov.info' \) -print 2>/dev/null | head -n 8`
+	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	process, err := target.Start(probe, computer.Command{
+		Path: "sh", Args: []string{"-c", script, "persona-evidence-find", root, strconv.FormatInt(since.Unix(), 10)},
+		Stdout: &stdout, Stderr: &stderr,
+	})
+	if err == nil {
+		var code int
+		code, err = process.Wait()
+		if err == nil && code != 0 {
+			err = fmt.Errorf("report scan exited %d: %s", code, strings.TrimSpace(stderr.String()))
+		}
+	}
+	if err != nil {
+		_ = recorder.Event("test_report_scan", map[string]any{"status": "failed", "error": err.Error()})
+		return
+	}
+	reports := 0
+	for _, path := range strings.Split(stdout.String(), "\n") {
+		path = strings.TrimSpace(path)
+		if path == "" || reports >= 8 || !strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/") {
+			continue
+		}
+		info, err := target.Stat(ctx, path)
+		if err != nil || info.Dir || info.Symlink || info.Size > 1024*1024 || info.ModTime < since.UnixMilli() {
+			continue
+		}
+		reader, err := target.ReadFile(ctx, path)
+		if err != nil {
+			continue
+		}
+		data, readErr := io.ReadAll(io.LimitReader(reader, 1024*1024+1))
+		_ = reader.Close()
+		if readErr != nil || len(data) > 1024*1024 {
+			continue
+		}
+		name := pathBase(path)
+		workspacePath := strings.TrimPrefix(path, strings.TrimSuffix(root, "/")+"/")
+		if storeTestReport(recorder, reports, name, workspacePath, testReportMIME(name), data) {
+			reports++
+		}
+	}
+	_ = recorder.Event("test_report_scan", map[string]any{"status": "complete", "reports": reports, "workspace": "remote"})
+}
 
 // recordTestReports stores small common test-report files produced in the workspace.
 func recordTestReports(recorder *evidence.Recording, root string, since time.Time) {
@@ -820,8 +897,9 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	defer func() { _ = gateway.Close() }()
 	options := engine.SessionOptions{BotID: bot, SessionID: sessionID, SystemPrompt: instructions, Tools: specs,
 		Env: map[string]string{"PERSONA_PI_MCP_URL": gateway.URL}}
+	var workTarget computer.Target
 	if r.workspace != nil {
-		if options.WorkDir, err = r.workspace(ctx, bot); err != nil {
+		if workTarget, options.WorkDir, err = r.workspace(ctx, bot); err != nil {
 			return err.Error()
 		}
 	}
@@ -842,9 +920,6 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 		}
 		limitations := []string{}
 		remoteWorkspace := workComputer != nil && workComputer.Kind != "process"
-		if remoteWorkspace {
-			limitations = append(limitations, "test report collection inside the work computer is not yet implemented")
-		}
 		if workComputer != nil && workComputer.Kind != "process" {
 			if workComputer.ContainerID == "" {
 				limitations = append(limitations, "container identity is not exposed by the Kiri compatibility layer")
@@ -866,7 +941,9 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 						status = "cancelled"
 					}
 				}
-				if !remoteWorkspace {
+				if remoteWorkspace {
+					recordRemoteTestReports(context.WithoutCancel(ctx), recorder, workTarget, options.WorkDir, startedAt)
+				} else {
 					recordTestReports(recorder, options.WorkDir, startedAt)
 				}
 				if err := recorder.Finish(status, nil, failure); err == nil && r.evidenceDone != nil {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/Personed/Persona/internal/agent"
 	"github.com/Personed/Persona/internal/approval"
+	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/computers"
 	"github.com/Personed/Persona/internal/contract"
 	"github.com/Personed/Persona/internal/delivery"
@@ -306,12 +307,8 @@ func serve(ctx context.Context, args []string, stdout io.Writer) error {
 			EvidenceComplete: func(ctx context.Context, botID, taskID int64, dir string) error {
 				return publishExecutionEvidence(ctx, deliverySvc, botID, taskID, dir)
 			},
-			Workspace: func(ctx context.Context, botID int64) (string, error) {
-				_, dir, err := catalog.Workspace(ctx, botID)
-				if err == nil {
-					err = os.MkdirAll(dir, 0o700)
-				}
-				return dir, err
+			Workspace: func(ctx context.Context, botID int64) (computer.Target, string, error) {
+				return catalog.Workspace(ctx, botID)
 			}})
 		if err := runtime.Recover(ctx); err != nil {
 			return err
