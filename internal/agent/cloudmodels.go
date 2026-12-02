@@ -21,6 +21,7 @@ type cloudProvider struct {
 	Name       string       `json:"name"`
 	APIKeyName string       `json:"apiKeyName,omitempty"`
 	EnvVars    []string     `json:"envVars"`
+	EnvGroups  [][]string   `json:"envGroups"`
 	OAuth      bool         `json:"oauth"`
 	Models     []cloudModel `json:"models"`
 }
@@ -65,9 +66,23 @@ func (m *CloudModels) provider(id string) *cloudProvider {
 }
 
 func (m *CloudModels) isConfigured(ctx context.Context, provider *cloudProvider) (bool, error) {
-	for _, name := range provider.EnvVars {
-		if os.Getenv(name) != "" {
+	for _, group := range provider.EnvGroups {
+		complete := len(group) != 0
+		for _, name := range group {
+			if os.Getenv(name) == "" {
+				complete = false
+				break
+			}
+		}
+		if complete {
 			return true, nil
+		}
+	}
+	if len(provider.EnvGroups) == 0 {
+		for _, name := range provider.EnvVars {
+			if os.Getenv(name) != "" {
+				return true, nil
+			}
 		}
 	}
 	if m.configured != nil {

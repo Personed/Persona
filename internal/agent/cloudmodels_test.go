@@ -56,6 +56,49 @@ func TestCloudModelsOpenRouterCatalog(t *testing.T) {
 	}
 }
 
+func TestCloudflareModelsRequireCompleteEnvironment(t *testing.T) {
+	for _, name := range []string{"CLOUDFLARE_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_GATEWAY_ID"} {
+		t.Setenv(name, "")
+	}
+	models, err := NewCloudModels(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLOUDFLARE_API_KEY", "test-key")
+	for _, provider := range []string{"cloudflare-workers-ai", "cloudflare-ai-gateway"} {
+		available, err := models.Available(context.Background(), provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(available) != 0 {
+			t.Fatalf("%s with only API key = %d", provider, len(available))
+		}
+	}
+	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "account")
+	workers, err := models.Available(context.Background(), "cloudflare-workers-ai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(workers) == 0 {
+		t.Fatal("complete workers-ai environment has no models")
+	}
+	gateway, err := models.Available(context.Background(), "cloudflare-ai-gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gateway) != 0 {
+		t.Fatalf("gateway without gateway ID = %d", len(gateway))
+	}
+	t.Setenv("CLOUDFLARE_GATEWAY_ID", "gateway")
+	gateway, err = models.Available(context.Background(), "cloudflare-ai-gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gateway) == 0 {
+		t.Fatal("complete ai-gateway environment has no models")
+	}
+}
+
 func TestCloudModelsRequireConfiguration(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "")
 	models, err := NewCloudModels(nil)

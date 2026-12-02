@@ -16,6 +16,10 @@ envMap['github-copilot'] = ['COPILOT_GITHUB_TOKEN'];
 // combinations are not a single API key. They are still configurable through
 // Pi's stored credentials; GOOGLE_CLOUD_API_KEY is Vertex's simple key path.
 envMap['amazon-bedrock'] = [];
+const envGroups = Object.fromEntries(Object.entries(envMap).map(([provider, names]) => [provider, names.map((name) => [name])]));
+envGroups.anthropic = envMap.anthropic.map((name) => [name]);
+envGroups['cloudflare-workers-ai'] = [['CLOUDFLARE_API_KEY', 'CLOUDFLARE_ACCOUNT_ID']];
+envGroups['cloudflare-ai-gateway'] = [['CLOUDFLARE_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_GATEWAY_ID']];
 
 const catalog = {
   providers: builtinProviders().map((provider) => ({
@@ -23,6 +27,7 @@ const catalog = {
     name: provider.name,
     ...(provider.auth?.apiKey?.name ? { apiKeyName: provider.auth.apiKey.name } : {}),
     envVars: envMap[provider.id] ?? [],
+    envGroups: envGroups[provider.id] ?? [],
     oauth: Boolean(provider.auth?.oauth),
     models: getBuiltinModels(provider.id).map((model) => ({
       id: model.id,
