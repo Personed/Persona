@@ -928,6 +928,29 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 			return err.Error()
 		}
 		options.Target = workTarget
+		if info, infoErr := workTarget.Info(ctx); infoErr == nil && info.ID != "" {
+			computerID := info.ID
+			remoteComputer := info.Kind != computer.Local
+			clearSession := false
+			if err := r.h.Commit(ctx, func(tx *Tx) error {
+				doc, err := Edit(tx, EngineDoc, bot)
+				if err != nil {
+					return err
+				}
+				if doc.ComputerID == nil {
+					clearSession = remoteComputer
+				} else if *doc.ComputerID != computerID {
+					clearSession = true
+				}
+				doc.ComputerID = &computerID
+				return nil
+			}); err != nil {
+				return err.Error()
+			}
+			if clearSession {
+				options.SessionID = ""
+			}
+		}
 	}
 	if config.Model != nil {
 		if provider, model, ok := strings.Cut(*config.Model, "/"); ok {
