@@ -113,7 +113,11 @@ func (s *services) workerFor(ctx context.Context, botID int64, service string) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if w := s.workers[key]; w != nil {
-		if s.records[key] == record.ID {
+		alive := true
+		if client, ok := (*w).(*worker.Client); ok {
+			alive = !client.Lost()
+		}
+		if alive && s.records[key] == record.ID {
 			return *w, target.workDir(botID), nil
 		}
 		_ = (*w).Close()
@@ -291,7 +295,12 @@ func (c *Catalog) Workspace(ctx context.Context, botID int64) (computer.Target, 
 			delete(s.workers, key)
 			delete(s.records, key)
 		} else if client, ok := (*w).(*worker.Client); ok {
-			return client, target.workDir(botID), nil
+			if !client.Lost() {
+				return client, target.workDir(botID), nil
+			}
+			_ = client.Close()
+			delete(s.workers, key)
+			delete(s.records, key)
 		}
 	}
 	transport, workDir, err := target.transport(botID)

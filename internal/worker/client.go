@@ -740,6 +740,20 @@ func (c *Client) Observe(ctx context.Context, service string) (computer.Observat
 }
 
 // Close ends the connection. The worker then kills every program it started.
+// Lost reports whether the worker connection has ended or is closing. Cached
+// callers must discard a lost client and dial again rather than reuse handles.
+func (c *Client) Lost() bool {
+	if c.closed.Load() {
+		return true
+	}
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) Close() error {
 	if c.closed.Swap(true) {
 		return nil
