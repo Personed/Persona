@@ -124,7 +124,13 @@ export async function buildRuntime(runtime) {
     "squid.conf",
   ])
     await cp(join(root, "deploy", name), join(runtime, "work/deploy", name));
-  for (const name of ["go.mod", "go.sum", "cmd", "internal", "crates/persona-evidence"]) {
+  for (const name of [
+    "go.mod",
+    "go.sum",
+    "cmd",
+    "internal",
+    "crates/persona-evidence",
+  ]) {
     const destination = join(runtime, "work", name);
     await mkdir(dirname(destination), { recursive: true });
     await cp(join(root, name), destination, { recursive: true });

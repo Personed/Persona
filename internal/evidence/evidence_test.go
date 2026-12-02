@@ -2,10 +2,14 @@ package evidence
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/Personed/Persona/internal/tools"
 )
 
 func TestRecordingEndToEnd(t *testing.T) {
@@ -29,6 +33,9 @@ func TestRecordingEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := recording.Event("engine_raw", json.RawMessage(`{"type":"agent_start"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := recording.Event("engine_raw", map[string]any{"type": "large", "data": strings.Repeat("x", 900*1024)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := recording.Artifact(ArtifactMeta{Kind: "screenshot", Name: "screen.png", MimeType: "image/png", CallID: "call"}, []byte("png")); err != nil {
@@ -69,7 +76,50 @@ func TestRecordingEndToEnd(t *testing.T) {
 	if manifest.Streams["stdout"].Bytes != 6 || len(manifest.Streams["stdout"].SHA256) != 64 {
 		t.Fatalf("stdout was not hashed: %+v", manifest.Streams)
 	}
-	if len(manifest.Artifacts) != 1 {
-		t.Fatalf("screenshot artifact missing: %+v", manifest.Artifacts)
+	if len(manifest.Artifacts) != 2 {
+		t.Fatalf("screenshot or large-event artifact missing: %+v", manifest.Artifacts)
+	}
+}
+
+type imageTool struct{}
+
+func (imageTool) Definition() tools.Definition {
+	return tools.Definition{Name: "screenshot"}
+}
+
+func (imageTool) Run(context.Context, tools.Call) (tools.Result, error) {
+	return tools.Result{Content: []tools.Content{{Type: "image", MimeType: "image/png", Data: base64.StdEncoding.EncodeToString([]byte("png"))}}}, nil
+}
+
+type oneRegistry struct{ tool tools.Tool }
+
+func (r oneRegistry) Register(tools.Tool) error { return nil }
+func (r oneRegistry) List(context.Context, int64) ([]tools.Definition, error) {
+	return []tools.Definition{r.tool.Definition()}, nil
+}
+func (r oneRegistry) Call(ctx context.Context, call tools.Call, _ tools.Approver) (tools.Result, error) {
+	return r.tool.Run(ctx, call)
+}
+
+func TestRegistryPreservesImageResult(t *testing.T) {
+	if DiscoverProgram() == "" {
+		t.Skip("persona-evidence binary is not built")
+	}
+	service := NewService(t.TempDir(), "")
+	service.Required = true
+	recording, err := service.Start(context.Background(), ExecutionMeta{TaskID: 8, BotID: 4, Runtime: RuntimeInfo{Kind: "process"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := WrapRegistry(oneRegistry{tool: imageTool{}}, service)
+	result, err := wrapped.Call(context.Background(), tools.Call{BotID: 4, TaskID: 8, CallID: "call", Name: "screenshot", Input: json.RawMessage(`{}`)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(result.Content[0].Data, "cG5n") {
+		t.Fatalf("image result was replaced before reaching the gateway: %+v", result.Content[0])
+	}
+	if err := recording.Finish("complete", nil, ""); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -746,14 +746,15 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	var recorder *evidence.Recording
 	if r.evidence != nil {
 		runtimeInfo := evidence.RuntimeInfo{Kind: "process", Workspace: options.WorkDir}
+		var workComputer *evidence.RuntimeInfo
 		if r.environment != nil {
 			if current, envErr := r.environment(ctx, bot); envErr == nil {
-				runtimeInfo = current
-				runtimeInfo.Workspace = options.WorkDir
+				workComputer = &current
+				runtimeInfo.WorkComputer = workComputer
 			}
 		}
 		limitations := []string{}
-		if runtimeInfo.Kind != "process" && runtimeInfo.ContainerID == "" {
+		if workComputer != nil && workComputer.Kind != "process" && workComputer.ContainerID == "" {
 			limitations = append(limitations, "container identity and image digest are not yet exposed by the Kiri compatibility layer")
 		}
 		recorder, err = r.evidence.Start(ctx, evidence.ExecutionMeta{BotID: bot, TaskID: task, Runtime: runtimeInfo, Limitations: limitations})

@@ -29,7 +29,7 @@ The target slices add continuous adaptive video, test-report discovery, workspac
 
 1. `Runtime.executeEngine` resolves the workspace and work-computer metadata.
 2. Go starts `persona-evidence record --dir <execution-dir>` for that task only. No capture process exists while the Bot is idle.
-3. Go sends a versioned `start` frame containing Bot ID, task ID, execution ID, runtime metadata and limitations.
+3. Go sends a versioned `start` frame containing Bot ID, task ID, execution ID and limitations. `runtime` describes the process running Pi; `runtime.workComputer` separately describes the Bot's bound Kiri/Docker-compatible work computer, so a tool container is never represented as the engine process environment.
 4. Engine events and tool calls stream to the recorder. Image content is written as binary artifact payloads, not base64 video transport.
 5. On success, failure or cancellation Go sends `finish`; Rust writes the final manifest and exits. If the process dies first, `recover` marks the execution interrupted from the files already durably written.
 
@@ -40,7 +40,7 @@ Evidence lives outside the Kiri container in `<data>/evidence/bots/<bot>/tasks/<
 Each control frame is one JSON object followed by exactly `bytes` binary payload bytes. Frames use `v: 1`.
 
 - `start`: execution metadata; must be first.
-- `event`: JSON evidence event, no binary payload.
+- `event`: JSON evidence event, no binary payload. Events too large for the control-frame bound are first stored as trace artifacts; the ordered event then carries the artifact hash and byte count.
 - `stream`: `stdout` or `stderr` bytes.
 - `artifact`: binary screenshot/video/trace/test-report/file payload with kind, display name, MIME type, call ID and source metadata.
 - `finish`: final status (`complete`, `failed`, `cancelled`, `interrupted`) plus optional exit code/error.
@@ -58,7 +58,7 @@ One execution directory contains:
 - `blobs/<sha256-prefix>/<sha256>` content-addressed artifact bytes;
 - `artifacts/<sha256>.json` metadata for each unique artifact.
 
-Manifest files are written complete under a temporary name and then renamed into a name that does not already exist. A crash leaves `manifest.running.json`; `persona-evidence recover --root` creates an interrupted final manifest without altering the original bytes. `persona-evidence gc --root --max-bytes --max-age-secs` removes oldest completed executions first and reports freed bytes.
+Manifest files are written complete under a temporary name and then renamed into a name that does not already exist. A crash leaves `manifest.running.json`; `persona-evidence recover --root` recursively creates an interrupted final manifest without altering the original bytes. `persona-evidence gc --root --max-bytes --max-age-secs` removes oldest completed executions first, never deletes an unfinished recording, and reports freed bytes.
 
 ## ADR: Rust recorder beside the Go runtime
 

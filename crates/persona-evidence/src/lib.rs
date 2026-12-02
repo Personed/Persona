@@ -615,25 +615,12 @@ pub fn recover_interrupted(dir: &Path) -> Result<Option<PathBuf>> {
 }
 
 pub fn recover_root(root: &Path) -> Result<usize> {
+    let mut dirs = vec![];
+    execution_dirs(root, &mut dirs)?;
     let mut recovered = 0;
-    for entry in fs::read_dir(root)? {
-        let path = entry?.path();
-        if !path.is_dir() {
-            continue;
-        }
-        if recover_interrupted(&path)?.is_some() {
+    for dir in dirs {
+        if recover_interrupted(&dir)?.is_some() {
             recovered += 1;
-            continue;
-        }
-        if path.join("bots").is_dir() || path.join("tasks").is_dir() {
-            recovered += recover_root(&path)?;
-        } else {
-            for child in fs::read_dir(&path)? {
-                let child = child?.path();
-                if child.is_dir() && recover_interrupted(&child)?.is_some() {
-                    recovered += 1;
-                }
-            }
         }
     }
     Ok(recovered)
@@ -672,6 +659,7 @@ pub fn gc(root: &Path, max_bytes: u64, max_age_secs: u64) -> Result<(usize, u64)
     execution_dirs(root, &mut dirs)?;
     let now = SystemTime::now();
     let mut kept = vec![];
+    let mut immutable = 0u64;
     let mut removed = 0;
     let mut freed = 0;
     for dir in dirs {
@@ -686,12 +674,14 @@ pub fn gc(root: &Path, max_bytes: u64, max_age_secs: u64) -> Result<(usize, u64)
             freed += size;
             removed += 1;
             fs::remove_dir_all(&dir)?;
+        } else if let Some(finished) = finished {
+            kept.push((dir, finished, size));
         } else {
-            kept.push((dir, finished.unwrap_or(UNIX_EPOCH), size));
+            immutable += size;
         }
     }
     kept.sort_by_key(|(_, finished, _)| *finished);
-    let mut total = kept.iter().map(|(_, _, size)| *size).sum::<u64>();
+    let mut total = immutable + kept.iter().map(|(_, _, size)| *size).sum::<u64>();
     for (dir, _, size) in kept {
         if max_bytes == 0 || total <= max_bytes {
             break;
@@ -793,6 +783,31 @@ mod tests {
             serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
         assert_eq!("interrupted", manifest["status"]);
         assert_eq!(7, manifest["streams"]["stdout"]["bytes"]);
+    }
+
+    #[test]
+    fn recovers_recordings_below_the_default_bot_task_layout() {
+        let root = tempdir("recover-root");
+        let dir = root.join("bots/3/tasks/7/exec-1");
+        let mut recorder = Recorder::create(&dir, meta()).unwrap();
+        recorder.event("engine", json!({"x":1}), 1).unwrap();
+        std::mem::forget(recorder);
+        assert_eq!(1, recover_root(&root).unwrap());
+        assert!(dir.join("manifest.json").is_file());
+    }
+
+    #[test]
+    fn gc_never_removes_unfinished_recordings_for_size() {
+        let root = tempdir("gc-running");
+        let running = root.join("bots/3/tasks/7/running");
+        let finished_dir = root.join("bots/3/tasks/7/finished");
+        let mut recorder = Recorder::create(&running, meta()).unwrap();
+        recorder.stream("stdout", b"active").unwrap();
+        std::mem::forget(recorder);
+        let recorder = Recorder::create(&finished_dir, meta()).unwrap();
+        recorder.finish("complete", Some(0), None).unwrap();
+        gc(&root, 1, 0).unwrap();
+        assert!(running.join("manifest.running.json").is_file());
     }
 
     #[test]

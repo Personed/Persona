@@ -84,6 +84,7 @@ func (r *registry) recordResult(rec *Recording, call tools.Call, result tools.Re
 	}
 	artifactIDs := []string{}
 	trace := result
+	trace.Content = append([]tools.Content(nil), result.Content...)
 	for index, content := range result.Content {
 		if content.Type != "image" || content.Data == "" {
 			continue

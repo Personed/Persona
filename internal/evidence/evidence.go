@@ -35,6 +35,7 @@ type RuntimeInfo struct {
 	Arch         string          `json:"arch,omitempty"`
 	Limits       map[string]any  `json:"limits,omitempty"`
 	Capabilities map[string]bool `json:"capabilities,omitempty"`
+	WorkComputer *RuntimeInfo    `json:"workComputer,omitempty"`
 }
 
 type ExecutionMeta struct {
@@ -228,6 +229,8 @@ func (r *Recording) write(frame any, payload []byte) error {
 
 func timeUnixMs() int64 { return time.Now().UnixMilli() }
 
+const maxInlineEventBytes = 768 * 1024
+
 func (r *Recording) Event(kind string, data any) error {
 	if r == nil {
 		return nil
@@ -235,6 +238,16 @@ func (r *Recording) Event(kind string, data any) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
+	}
+	if len(raw) > maxInlineEventBytes {
+		hash := sha256Hex(raw)
+		if err := r.Artifact(ArtifactMeta{Kind: "trace", Name: safeName(kind) + "-event.json", MimeType: "application/json"}, raw); err != nil {
+			return err
+		}
+		raw, err = json.Marshal(map[string]any{"evidenceArtifact": hash, "bytes": len(raw)})
+		if err != nil {
+			return err
+		}
 	}
 	var value json.RawMessage = raw
 	return r.write(map[string]any{"v": 1, "type": "event", "eventType": kind, "timeUnixMs": timeUnixMs(), "data": value, "bytes": 0}, nil)

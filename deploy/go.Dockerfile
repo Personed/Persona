@@ -2,14 +2,14 @@
 # static persona binary with the web UI embedded on distroless, no Node.
 ARG GO_IMAGE=golang:1.27-bookworm
 ARG NODE_IMAGE=node:24-bookworm-slim
-ARG RUST_IMAGE=rust:1-bookworm
+ARG RUST_IMAGE=rust:1-alpine
 ARG DOCKER_CLI_IMAGE=docker:29-cli
 FROM ${DOCKER_CLI_IMAGE} AS docker
 FROM ${RUST_IMAGE} AS evidence
 WORKDIR /evidence
 COPY crates/persona-evidence/Cargo.toml crates/persona-evidence/Cargo.lock ./
 COPY crates/persona-evidence/src ./src
-RUN cargo build --release --locked
+RUN RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked
 
 FROM ${NODE_IMAGE} AS web
 WORKDIR /app
