@@ -112,7 +112,11 @@ try {
   await page.getByRole("button", { name: "Iniciar", exact: true }).click({ timeout: 60_000 });
   const input = page.getByPlaceholder(/Enviar mensagem para/);
   await input.fill("Teste sintético do Persona no Kiri.", { timeout: 30_000 });
-  await input.press("Enter");
+  const sent = page.waitForResponse((r) => new URL(r.url()).pathname === "/rpc/send", { timeout: 25_000 });
+  await page.getByRole("button", { name: "Enviar", exact: true }).click({ timeout: 20_000 });
+  const admitted = await sent;
+  console.log("task submission HTTP", admitted.status());
+  assert.ok(admitted.ok(), "Persona did not accept the task");
   await page.getByText(marker, { exact: true }).waitFor({ timeout: 120_000 });
   await page.screenshot({ path: join(evidence, "02-task-response.png") });
   await page.reload();
@@ -122,7 +126,13 @@ try {
   console.log("PERSONA_KIRI_BROWSER_TASK_E2E_OK");
 } catch (error) {
   if (typeof error.cause?.stderr === "string") console.error(error.cause.stderr.slice(-1800));
-  if (context) await context.pages()[0]?.screenshot({ path: join(evidence, "failure.png") }).catch(() => {});
+  if (context) {
+    const page = context.pages()[0];
+    if (page) {
+      console.error("Browser status:", (await page.locator("body").innerText().catch(() => "")).slice(-1800));
+      await page.screenshot({ path: join(evidence, "failure.png") }).catch(() => {});
+    }
+  }
   throw error;
 } finally {
   await context?.close();
