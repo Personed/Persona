@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // isolate starts the program as the leader of its own process group, so
@@ -88,6 +89,72 @@ func processIdentity(ctx context.Context, pid int) (executable string, owned, fo
 		err = errors.New("lsof reported no process executable")
 	}
 	return "", false, false, err
+}
+
+// stopBrowserProfileProcesses ends browser processes that use profile. The
+// browser is per-Bot and may outlive both the agent-browser daemon and its
+// original process group when a container is rebuilt.
+func stopBrowserProfileProcesses(profile string) {
+	if runtime.GOOS != "linux" || profile == "" {
+		return
+	}
+	for round := 0; round < 3; round++ {
+		roots, all := browserProfileProcesses(profile)
+		if len(all) == 0 {
+			return
+		}
+		targets := roots
+		if round > 0 || len(targets) == 0 {
+			targets = all
+		}
+		for _, pid := range targets {
+			if pid == os.Getpid() {
+				continue
+			}
+			if round == 0 {
+				_ = killTree(pid)
+			} else {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func browserProfileProcesses(profile string) (roots, all []int) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, nil
+	}
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		proc := "/proc/" + entry.Name()
+		info, err := os.Stat(proc)
+		if err != nil {
+			continue
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(stat.Uid) != os.Getuid() {
+			continue
+		}
+		data, err := os.ReadFile(proc + "/cmdline")
+		if err != nil {
+			continue
+		}
+		fields := strings.Split(strings.TrimRight(string(data), "\x00"), "\x00")
+		match, helper := browserProfileCommand(fields, profile)
+		if !match {
+			continue
+		}
+		all = append(all, pid)
+		if !helper {
+			roots = append(roots, pid)
+		}
+	}
+	return roots, all
 }
 
 // killTree kills pid's process group, which the daemon leads.

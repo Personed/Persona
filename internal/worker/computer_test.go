@@ -996,3 +996,17 @@ func TestStaleBrowserLockTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserProfileCommand(t *testing.T) {
+	match, helper := browserProfileCommand([]string{"chromium", "--type=zygote", "--user-data-dir=/profile"}, "/profile")
+	if !match || !helper {
+		t.Fatalf("zygote match/helper = %v/%v", match, helper)
+	}
+	match, helper = browserProfileCommand([]string{"chromium", "--user-data-dir", "/profile"}, "/profile")
+	if !match || helper {
+		t.Fatalf("root match/helper = %v/%v", match, helper)
+	}
+	if match, _ = browserProfileCommand([]string{"chromium", "--user-data-dir=/other"}, "/profile"); match {
+		t.Fatal("matched another profile")
+	}
+}

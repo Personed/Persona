@@ -391,6 +391,10 @@ func closeBrowser(ctx context.Context, config *MCPConfig) error {
 	closing, cancel := context.WithTimeout(ctx, 3*time.Second)
 	_, _ = browserCLI(closing, config, "close")
 	cancel()
+	// Chromium survives the agent-browser daemon in Kiri after a container or
+	// worker restart. It is still this Bot's dedicated browser, so close the
+	// processes using its exact profile before the profile can be reused.
+	defer stopBrowserProfileProcesses(browserProfile(config))
 	if pid == 0 {
 		return nil
 	}
@@ -404,6 +408,34 @@ func closeBrowser(ctx context.Context, config *MCPConfig) error {
 		return err
 	}
 	return codeError("EIO", "the browser daemon did not exit", "")
+}
+
+func browserProfile(config *MCPConfig) string {
+	data, err := os.ReadFile(config.Env["AGENT_BROWSER_CONFIG"])
+	if err != nil {
+		return ""
+	}
+	var settings struct {
+		Profile string `json:"profile"`
+	}
+	if json.Unmarshal(data, &settings) != nil {
+		return ""
+	}
+	return settings.Profile
+}
+
+// browserProfileCommand reports whether argv belongs to the browser using
+// profile, and whether it is a helper rather than the browser's root process.
+func browserProfileCommand(argv []string, profile string) (match, helper bool) {
+	for index, arg := range argv {
+		if arg == "--user-data-dir="+profile || (arg == "--user-data-dir" && index+1 < len(argv) && argv[index+1] == profile) {
+			match = true
+		}
+		if strings.HasPrefix(arg, "--type=") || strings.Contains(arg, "crashpad") {
+			helper = true
+		}
+	}
+	return match, helper
 }
 
 func waitExit(ctx context.Context, pid int, wait time.Duration) (bool, error) {
