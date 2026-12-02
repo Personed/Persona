@@ -149,7 +149,7 @@ func publishExecutionEvidence(ctx context.Context, files *delivery.Service, botI
 		text += fmt.Sprintf(" %d artefatos grandes ou ilegíveis permanecem apenas no arquivo de evidências.", skipped)
 	}
 	return files.Deliver(ctx, tools.Call{BotID: botID, TaskID: taskID, CallID: "evidence:" + manifest.ExecutionID, Name: "execution_evidence"},
-		delivery.Message{Notice: &delivery.Notice{Text: text}, Attachments: attachments})
+		delivery.Message{Notice: &delivery.Notice{Text: text}, Attachments: attachments, Standalone: true})
 }
 
 // serve runs the local service. Procedures without a Go handler answer NOT_IMPLEMENTED.

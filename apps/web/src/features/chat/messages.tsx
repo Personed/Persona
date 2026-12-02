@@ -105,20 +105,7 @@ const MessageRow = memo(function MessageRow({
       )}
 
       {message.notice ? (
-        <>
-          <InlineNotice align="center">{message.notice.text}</InlineNotice>
-          {!!message.attachments?.length && (
-            <MessageBubble side="incoming">
-              <MessageBody>
-                <Attachments
-                  botId={botId}
-                  files={message.attachments}
-                  caption={message.notice.text}
-                />
-              </MessageBody>
-            </MessageBubble>
-          )}
-        </>
+        <InlineNotice align="center">{message.notice.text}</InlineNotice>
       ) : message.approval ? (
         message.approval.state === "pending" ? (
           <MessageBubble side="incoming">
