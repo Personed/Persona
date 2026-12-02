@@ -987,7 +987,11 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 		}
 		if recorder != nil {
 			startedAt := time.Now()
+			capture := startEvidenceCapture(workTarget, recorder)
 			defer func() {
+				if capture != nil {
+					capture.close()
+				}
 				status := "complete"
 				if failure != "" {
 					status = "failed"
@@ -1708,6 +1712,14 @@ func (r *Runtime) runMemoryReview(ctx context.Context, botID, task int64, in tas
 		through = *in.ReviewThrough
 	}
 	options := engine.SessionOptions{BotID: botID}
+	if r.workspace != nil {
+		target, dir, err := r.workspace(ctx, botID)
+		if err != nil {
+			return err.Error()
+		}
+		options.Target = target
+		options.WorkDir = dir
+	}
 	if config.Model != nil {
 		if provider, model, ok := strings.Cut(*config.Model, "/"); ok {
 			options.Model = engine.Model{Provider: provider, ModelID: model}
