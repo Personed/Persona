@@ -94,6 +94,12 @@ func sameComputer(a, b *string) bool {
 }
 
 func (r *Runtime) workspaceComputerID(ctx context.Context, bot int64) string {
+	if r.computerID != nil {
+		id, err := r.computerID(ctx, bot)
+		if err == nil {
+			return id
+		}
+	}
 	if r.workspace == nil {
 		return ""
 	}

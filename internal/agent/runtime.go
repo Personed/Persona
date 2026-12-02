@@ -60,6 +60,9 @@ type RuntimeOptions struct {
 	// Workspace returns the Bot's working directory on its work computer,
 	// where each native session runs; nil leaves the engine's default.
 	Workspace func(ctx context.Context, botID int64) (computer.Target, string, error)
+	// ComputerID reads the Bot's bound computer without starting it. It keeps
+	// read-only model catalog views from waking a stopped computer.
+	ComputerID func(ctx context.Context, botID int64) (string, error)
 	// Evidence records execution proof when the Rust recorder is installed.
 	Evidence *evidence.Service
 	// EvidenceEnvironment describes the real work computer for the proof manifest.
@@ -82,6 +85,7 @@ type Runtime struct {
 	approvals    *approval.Service
 	memory       *memory.Service
 	workspace    func(ctx context.Context, botID int64) (computer.Target, string, error)
+	computerID   func(ctx context.Context, botID int64) (string, error)
 	evidence     *evidence.Service
 	environment  func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
 	evidenceDone func(ctx context.Context, botID, taskID int64, dir string) error
@@ -122,13 +126,18 @@ func NewRuntime(a *Agent, opts RuntimeOptions) *Runtime {
 		registry = tools.NewRegistry()
 	}
 	return &Runtime{a: a, h: a.Harness, engine: opts.Engine, native: opts.Native, tools: registry, approvals: opts.Approvals,
-		memory: opts.Memory, workspace: opts.Workspace, evidence: opts.Evidence, environment: opts.EvidenceEnvironment,
+		memory: opts.Memory, workspace: opts.Workspace, computerID: opts.ComputerID, evidence: opts.Evidence, environment: opts.EvidenceEnvironment,
 		evidenceDone: opts.EvidenceComplete, skills: opts.Skills, now: now,
 		stopping: map[int64]chan struct{}{}, workers: map[int64]*worker{}}
 }
 
 // Native reports whether the runtime serves the engine runtime view.
 func (r *Runtime) Native() bool { return r.native }
+
+// ComputerID reads the current binding without starting the work computer.
+func (r *Runtime) ComputerID(ctx context.Context, botID int64) string {
+	return r.workspaceComputerID(ctx, botID)
+}
 
 func (r *Runtime) ms() int64 { return r.now().UnixMilli() }
 

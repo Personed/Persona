@@ -309,6 +309,13 @@ func serve(ctx context.Context, args []string, stdout io.Writer) error {
 			},
 			Workspace: func(ctx context.Context, botID int64) (computer.Target, string, error) {
 				return catalog.Workspace(ctx, botID)
+			},
+			ComputerID: func(ctx context.Context, botID int64) (string, error) {
+				binding, err := catalog.Binding(ctx, botID)
+				if err != nil || binding.ComputerID == nil {
+					return "", err
+				}
+				return *binding.ComputerID, nil
 			}})
 		if err := runtime.Recover(ctx); err != nil {
 			return err
