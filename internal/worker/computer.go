@@ -800,6 +800,10 @@ func driverConfig(input ComputerInput) (*MCPConfig, error) {
 	if err := os.WriteFile(configPath, settings, 0o600); err != nil {
 		return nil, err
 	}
+	// Kiri containers keep the Bot workspace across rebuilds while receiving a
+	// new hostname. Chromium otherwise refuses the retained profile forever
+	// with "profile appears to be in use ... on another computer".
+	clearStaleBrowserProfileLock(filepath.Join(state, "browser"))
 	socket := browserSocketDir(input.Dir)
 	if err := privateSocketDir(socket); err != nil {
 		return nil, err
@@ -813,6 +817,36 @@ func driverConfig(input ComputerInput) (*MCPConfig, error) {
 	config.Env["AGENT_BROWSER_SOCKET_DIR"] = socket
 	config.Env["AGENT_BROWSER_HEADED"] = headed
 	return &config, nil
+}
+
+// clearStaleBrowserProfileLock removes Chromium's singleton links only when
+// their recorded owner cannot be a live browser on this machine. A live owner
+// keeps its lock; removing it would let a second browser share the profile.
+func clearStaleBrowserProfileLock(profile string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	target, err := os.Readlink(filepath.Join(profile, "SingletonLock"))
+	if err != nil || !staleBrowserLockTarget(target, processAlive) {
+		return
+	}
+	for _, name := range []string{"SingletonLock", "SingletonSocket", "SingletonCookie"} {
+		_ = os.Remove(filepath.Join(profile, name))
+	}
+}
+
+func staleBrowserLockTarget(target string, alive func(int) bool) bool {
+	host, err := os.Hostname()
+	if err != nil {
+		return false
+	}
+	separator := strings.LastIndex(target, "-")
+	if separator < 0 || target[:separator] != host {
+		return true
+	}
+	pidText := target[separator+1:]
+	pid, err := strconv.Atoi(pidText)
+	return err != nil || pid < 1 || !alive(pid)
 }
 
 // browserSocketDir is the agent-browser socket directory of a work directory.

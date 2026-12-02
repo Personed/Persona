@@ -974,3 +974,25 @@ func TestComputerCloseServiceKeepsWorker(t *testing.T) {
 		}
 	})
 }
+
+func TestStaleBrowserLockTarget(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Skip(err)
+	}
+	alive := func(pid int) bool { return pid == 123 }
+	for _, test := range []struct {
+		target string
+		stale  bool
+	}{
+		{host + "-123", false},
+		{host + "-124", true},
+		{host + "-x", true},
+		{"old-container-123", true},
+		{"no-pid", true},
+	} {
+		if got := staleBrowserLockTarget(test.target, alive); got != test.stale {
+			t.Errorf("staleBrowserLockTarget(%q) = %v, want %v", test.target, got, test.stale)
+		}
+	}
+}
