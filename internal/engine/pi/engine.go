@@ -420,7 +420,7 @@ func (e *Engine) open(ctx context.Context, botID int64) (*conn, error) {
 		if promptPath != "" {
 			args = append(args, "--append-system-prompt", promptPath)
 		}
-		overlay := mergeEnvMap(e.config.Env, l.options.Env)
+		overlay := mergeEnvMap(e.config.Env, remoteOptions.Env)
 		overlay["PERSONA_PI_TOOLS"] = toolsPath
 		p, err = startRemote(ctx, launcher, worker.LaunchOptions{
 			Program:     e.config.Command,
