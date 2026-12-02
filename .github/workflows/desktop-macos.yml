@@ -52,6 +52,8 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           go build -o "$PERSONA_SERVICE_BIN" ./cmd/persona
           pnpm --filter @persona/desktop dist
+      - name: Verify macOS process-group shutdown
+        run: cargo +1.95.0 test --release --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml process::tests::macos_cleanup_reaps_the_owned_group_after_graceful_exit
       - name: Verify the packaged app and its disk image
         env:
           PACKAGE_ARCH: ${{ matrix.arch }}

@@ -536,18 +536,27 @@ fn run_supervisor(
             let _ = window.hide();
         }
         if transport_failed {
-            owned.force_stop()?;
+            owned.force_stop().map_err(|error| {
+                std::io::Error::other(format!("force-stop supervisor: {error}"))
+            })?;
         }
         let deadline =
             state.stop_at.lock().unwrap().unwrap_or_else(Instant::now) + shutdown_grace(&state);
-        while !owned.has_exited()? {
+        while !owned
+            .has_exited()
+            .map_err(|error| std::io::Error::other(format!("poll supervisor exit: {error}")))?
+        {
             if transport_failed || Instant::now() >= deadline {
-                owned.force_stop()?;
+                owned.force_stop().map_err(|error| {
+                    std::io::Error::other(format!("force-stop supervisor: {error}"))
+                })?;
                 break;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        let status = owned.finish_checked()?;
+        let status = owned
+            .finish_checked()
+            .map_err(|error| std::io::Error::other(format!("finish supervisor: {error}")))?;
         if !status.success() || startup.is_err() || !normal_stop {
             return Err("pilot startup or shutdown failed".into());
         }

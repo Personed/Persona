@@ -214,13 +214,28 @@ impl OwnedProcess {
 
     #[cfg(unix)]
     fn kill_group(&self) -> io::Result<()> {
-        if !self.reaped
-            && unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) } != 0
-            && io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-        {
-            return Err(io::Error::last_os_error());
+        let leader = self.child.id() as libc::pid_t;
+        if self.reaped || unsafe { libc::kill(-leader, libc::SIGKILL) } == 0 {
+            return Ok(());
         }
-        Ok(())
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(());
+        }
+        // Darwin's group signal can return EPERM when the only member is an
+        // unreaped zombie. Keep it pinned and confirm there is no other member.
+        #[cfg(target_os = "macos")]
+        if error.raw_os_error() == Some(libc::EPERM)
+            && self
+                .has_exited()
+                .map_err(|e| io::Error::other(format!("waitid after group signal: {e}")))?
+            && mac_group_has_only_leader(leader)
+        {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "signal owned process group: {error}"
+        )))
     }
 
     pub fn force_stop(&mut self) -> io::Result<()> {
@@ -252,5 +267,46 @@ impl Drop for OwnedProcess {
                 let _ = self.child.wait();
             }
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_group_has_only_leader(leader: libc::pid_t) -> bool {
+    // Two slots distinguish a zombie-only group from any group containing
+    // another process; a full or unreadable snapshot must not be accepted.
+    let mut members: [libc::pid_t; 2] = [0; 2];
+    let count = unsafe {
+        libc::proc_listpgrppids(
+            leader,
+            members.as_mut_ptr().cast(),
+            std::mem::size_of_val(&members) as libc::c_int,
+        )
+    };
+    count == 1 && members[0] == leader
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::{
+        fs, thread,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn macos_cleanup_reaps_the_owned_group_after_graceful_exit() {
+        let fixture =
+            std::env::temp_dir().join(format!("persona-owned-{}.mjs", uuid::Uuid::new_v4()));
+        fs::write(&fixture, "process.exit(0);").unwrap();
+        let mut owned = OwnedProcess::spawn(&fixture).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !owned.has_exited().unwrap() {
+            assert!(Instant::now() < deadline, "exit did not settle");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(mac_group_has_only_leader(owned.child.id() as libc::pid_t));
+        let status = owned.finish_checked();
+        fs::remove_file(fixture).unwrap();
+        assert!(status.unwrap().success());
     }
 }
