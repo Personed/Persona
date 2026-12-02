@@ -90,13 +90,18 @@ func DiscoverProgram() string {
 	if path, err := exec.LookPath(name); err == nil {
 		return path
 	}
-	for _, candidate := range []string{
-		filepath.Join("crates", "persona-evidence", "target", "debug", name),
-		filepath.Join("crates", "persona-evidence", "target", "release", name),
-	} {
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			abs, _ := filepath.Abs(candidate)
-			return abs
+	if wd, err := os.Getwd(); err == nil {
+		for dir := wd; ; dir = filepath.Dir(dir) {
+			for _, profile := range []string{"debug", "release"} {
+				candidate := filepath.Join(dir, "crates", "persona-evidence", "target", profile, name)
+				if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+					return candidate
+				}
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
 		}
 	}
 	return ""
