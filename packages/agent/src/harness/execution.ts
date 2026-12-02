@@ -603,8 +603,9 @@ export class EngineExecution {
           };
         }, context);
       const resumed = Boolean(doc.sessionId);
-      const command = doc.config.command ??
-        await resolveDefaultEngineCommand(active.process, provider);
+      const command =
+        doc.config.command ??
+        (await resolveDefaultEngineCommand(active.process, provider));
       active.session = await provider.open({
         mcp: { servers, inheritNative: inherited },
         process: active.process,

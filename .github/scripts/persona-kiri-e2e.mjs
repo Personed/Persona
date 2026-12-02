@@ -119,13 +119,14 @@ try {
   const admitted = await sent;
   console.log("task submission HTTP", admitted.status());
   assert.ok(admitted.ok(), "Persona did not accept the task");
-  const reply = page.getByText(marker, { exact: true });
+  const reply = page.getByRole("article", { name: "Resposta de Persona" }).getByText(marker, { exact: true });
   const aborted = page.getByText("引擎连接未完成。请检查工作电脑。", { exact: true });
   await reply.or(aborted).first().waitFor({ timeout: 120_000 });
   assert.equal(await reply.isVisible(), true, "The Bot reported that its engine connection failed");
   await page.screenshot({ path: join(evidence, "02-task-response.png") });
   await page.reload();
-  await page.getByText(marker, { exact: true }).waitFor({ timeout: 45_000 });
+  await reply.waitFor({ timeout: 45_000 });
+  assert.match(execKiri(["exec", container, "cat", "/home/persona/persona-e2e-http.log"]), /^model request$/m);
   await page.screenshot({ path: join(evidence, "03-task-after-reload.png") });
   assert.deepEqual(errors, []);
   console.log("PERSONA_KIRI_BROWSER_TASK_E2E_OK");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import {
   managedEngineInstall,
   resolveDefaultEngineCommand,
@@ -18,41 +18,53 @@ const ready = Promise.resolve({
 
 test("resolve falls back to npm's versioned installer path on the same worker", async () => {
   const installed = "/private/bot/runtime/pi/1.4.0/node_modules/.bin/pi";
-  assert.equal(managedEngineInstall("/private/bot", provider).command, installed);
+  assert.equal(
+    managedEngineInstall("/private/bot", provider).command,
+    installed,
+  );
   const checked: string[] = [];
-  const result = await resolveDefaultEngineCommand({
-    ready,
-    async resolve(command) {
-      checked.push(command);
-      return command === installed ? installed : null;
+  const result = await resolveDefaultEngineCommand(
+    {
+      ready,
+      async resolve(command) {
+        checked.push(command);
+        return command === installed ? installed : null;
+      },
     },
-  }, provider);
+    provider,
+  );
   assert.equal(result, installed);
   assert.deepEqual(checked, ["pi", installed]);
 });
 
 test("resolve keeps the existing native default if it is present", async () => {
   const checked: string[] = [];
-  const result = await resolveDefaultEngineCommand({
-    ready,
-    async resolve(command) {
-      checked.push(command);
-      return "/usr/local/bin/pi";
+  const result = await resolveDefaultEngineCommand(
+    {
+      ready,
+      async resolve(command) {
+        checked.push(command);
+        return "/usr/local/bin/pi";
+      },
     },
-  }, provider);
+    provider,
+  );
   assert.equal(result, "/usr/local/bin/pi");
   assert.deepEqual(checked, ["pi"]);
 });
 
 test("resolve does not invent an installation directory for custom engines", async () => {
   const checked: string[] = [];
-  const result = await resolveDefaultEngineCommand({
-    ready,
-    async resolve(command) {
-      checked.push(command);
-      return null;
+  const result = await resolveDefaultEngineCommand(
+    {
+      ready,
+      async resolve(command) {
+        checked.push(command);
+        return null;
+      },
     },
-  }, { id: "acp", command: "custom-agent", package: "" });
+    { id: "acp", command: "custom-agent", package: "" },
+  );
   assert.equal(result, null);
   assert.deepEqual(checked, ["custom-agent"]);
 });

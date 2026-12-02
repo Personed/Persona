@@ -42,7 +42,7 @@ test("the installed supervisor loads the bundled container runtime using normal 
     const { loadPilotDockerRuntime } = await import("./docker-service.mjs");
     const { LocalStack, release } = await loadPilotDockerRuntime();
     assert.equal(typeof LocalStack, "function");
-    assert.equal(release.serviceImage, "persona-service:0.1.0");
+    assert.equal(release.serviceImage, "persona-service:0.1.0-kiri.1");
   `,
     ],
     {
