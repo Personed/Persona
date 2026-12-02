@@ -286,6 +286,29 @@ func workspaceGitCommit(ctx context.Context, dir string) string {
 	return commit
 }
 
+// remoteGitCommit records the workspace revision inside the actual work computer.
+func remoteGitCommit(ctx context.Context, target computer.Target, dir string) string {
+	if target == nil || dir == "" {
+		return ""
+	}
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var stdout bytes.Buffer
+	process, err := target.Start(probe, computer.Command{Path: "git", Args: []string{"-C", dir, "rev-parse", "HEAD"}, Dir: dir, Stdout: &stdout})
+	if err != nil {
+		return ""
+	}
+	code, err := process.Wait()
+	if err != nil || code != 0 {
+		return ""
+	}
+	commit := strings.TrimSpace(stdout.String())
+	if len(commit) != 40 {
+		return ""
+	}
+	return commit
+}
+
 // SendInput is the send procedure's input.
 type SendInput struct {
 	BotID       int64    `json:"botId"`
@@ -913,7 +936,7 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	}
 	var recorder *evidence.Recording
 	if r.evidence != nil {
-		runtimeInfo := evidence.RuntimeInfo{Kind: "process", Workspace: options.WorkDir, GitCommit: workspaceGitCommit(ctx, options.WorkDir)}
+		runtimeInfo := evidence.RuntimeInfo{Kind: "process", Workspace: options.WorkDir}
 		var workComputer *evidence.RuntimeInfo
 		if r.environment != nil {
 			if current, envErr := r.environment(ctx, bot); envErr == nil {
@@ -923,6 +946,11 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 		}
 		limitations := []string{}
 		remoteWorkspace := workComputer != nil && workComputer.Kind != "process"
+		if remoteWorkspace {
+			runtimeInfo.GitCommit = remoteGitCommit(ctx, workTarget, options.WorkDir)
+		} else {
+			runtimeInfo.GitCommit = workspaceGitCommit(ctx, options.WorkDir)
+		}
 		if workComputer != nil && workComputer.Kind != "process" {
 			if workComputer.ContainerID == "" {
 				limitations = append(limitations, "container identity is not exposed by the Kiri compatibility layer")
