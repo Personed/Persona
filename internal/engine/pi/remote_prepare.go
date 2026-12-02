@@ -72,6 +72,9 @@ func envMap(pairs []string) map[string]string {
 }
 
 func mergeEnvMap(base []string, overlay map[string]string) map[string]string {
+	if base == nil {
+		base = os.Environ()
+	}
 	out := envMap(base)
 	for key, value := range overlay {
 		out[key] = value
