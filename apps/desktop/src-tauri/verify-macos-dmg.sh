@@ -14,7 +14,7 @@ test "$(lipo -archs "$helper/Contents/MacOS/kiri")" = "$PACKAGE_ARCH"
 test -x "$helper/Contents/Resources/bin/docker"
 test -x "$helper/Contents/Resources/bin/cli-plugins/docker-compose"
 codesign --verify --deep --strict "$app"
-work="$(mktemp -d)"
+work="$(mktemp -d /tmp/persona-smoke.XXXXXX)"
 # macOS presents the temporary root under /var, which is a symlink. Persona
 # intentionally rejects symlinks in a synthetic profile's ancestry.
 work="$(cd "$work" && pwd -P)"
