@@ -94,7 +94,18 @@ input.on("line", async (line) => {
                   error.message.startsWith("Conexão com a área de trabalho"))
               ? error.message
               : "Não foi possível iniciar o perfil Kiri isolado. Verifique se o Kiri está ativo e tente novamente.";
-    send({ type: "failed", ...(message ? { message } : {}) });
+    const smokeMessage =
+      process.env.PERSONA_PACKAGED_SMOKE === "1"
+        ? /^(Test profile contains a symbolic link or hard link|Service exited before ready|Service readiness timed out|Desktop pairing refused)$/.test(
+            error?.message,
+          )
+          ? error.message
+          : "Bundled native service did not initialize."
+        : undefined;
+    send({
+      type: "failed",
+      ...(message || smokeMessage ? { message: message ?? smokeMessage } : {}),
+    });
     void stop();
   }
 });

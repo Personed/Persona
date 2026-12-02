@@ -11,6 +11,9 @@ test "$(lipo -archs "$app/Contents/MacOS/persona")" = "$PACKAGE_ARCH"
 test "$(lipo -archs "$app/Contents/Resources/node")" = "$PACKAGE_ARCH"
 codesign --verify --strict "$app"
 work="$(mktemp -d)"
+# macOS presents the temporary root under /var, which is a symlink. Persona
+# intentionally rejects symlinks in a synthetic profile's ancestry.
+work="$(cd "$work" && pwd -P)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home" target/preview
 # Run directly from the same app bundle shipped in the DMG, with a disposable

@@ -34,6 +34,9 @@ impl OwnedProcess {
                 command.env(key, value);
             }
         }
+        if cfg!(target_os = "macos") && std::env::args().any(|arg| arg == "--smoke-test") {
+            command.env("PERSONA_PACKAGED_SMOKE", "1");
+        }
         #[cfg(target_os = "macos")]
         for key in ["DOCKER_HOST", "DOCKER_CONTEXT", "KIRI_SOCKET"] {
             command.env_remove(key);

@@ -587,6 +587,11 @@ fn run_supervisor(
         }
     }
     *state.shutdown.lock().unwrap() = Some(result.is_ok());
+    if let Err(error) = &result
+        && std::env::args().any(|arg| arg == "--smoke-test")
+    {
+        eprintln!("pilot smoke: startup result: {error}; status: {failure_message}");
+    }
     if setup.finish_attempt(opened, &state) {
         if !state.superseded.load(Ordering::SeqCst) {
             setup::show_failure(&app, &setup, &failure_message);
