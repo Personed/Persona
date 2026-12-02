@@ -66,9 +66,18 @@ func containerJSON(t *testing.T, config DockerConfig, running bool, change func(
 	if config.Network != NetworkNone {
 		network = config.Names().Network
 	}
+	environment := []string{}
+	if config.Network == NetworkWeb {
+		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+			environment = append(environment, name+"="+ProxyURL)
+		}
+		for _, name := range []string{"NO_PROXY", "no_proxy"} {
+			environment = append(environment, name+"="+NoProxyURL)
+		}
+	}
 	info := map[string]any{
 		"State":  map[string]any{"Running": running},
-		"Config": map[string]any{"User": SandboxUser, "Image": config.Image, "Labels": map[string]any{specLabel: config.Spec()}},
+		"Config": map[string]any{"User": SandboxUser, "Image": config.Image, "Labels": map[string]any{specLabel: config.Spec()}, "Env": environment},
 		"HostConfig": map[string]any{
 			"Privileged": false, "ReadonlyRootfs": true, "Init": true, "CapDrop": []string{"ALL"}, "CapAdd": nil,
 			"NanoCpus": int64(config.CPUs * 1e9), "Memory": int64(config.MemoryMiB) << 20, "PidsLimit": config.Pids,
@@ -153,6 +162,7 @@ func TestCreateArgumentsIsolate(t *testing.T) {
 		"--pull=never", "--user 1000:1000", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
 		"--init", "--cpus 1.5", "--memory 2048m --memory-swap 2048m", "--pids-limit 256", "--network persona-work",
 		"--mount type=volume,source=persona-work,target=/home/persona", "--env HTTPS_PROXY=" + ProxyURL,
+		"--env NO_PROXY=" + NoProxyURL,
 	} {
 		if !strings.Contains(args, want) {
 			t.Errorf("create arguments lack %q: %s", want, args)

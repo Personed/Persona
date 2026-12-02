@@ -19,6 +19,7 @@ const (
 	SandboxWorker   = "/opt/persona/worker.mjs"
 	FirewallCommand = "/usr/local/sbin/persona-computer-egress"
 	ProxyURL        = "http://egress:3128"
+	NoProxyURL      = "127.0.0.1,localhost"
 
 	computerLabel = "persona.computer"
 	specLabel     = "persona.spec"
@@ -96,6 +97,7 @@ type containerInfo struct {
 		User   string
 		Image  string
 		Labels map[string]string
+		Env    []string
 	}
 	HostConfig struct {
 		Privileged     bool
@@ -186,6 +188,21 @@ func (d *Docker) verify(info containerInfo) error {
 		mount := info.Mounts[mounts[0]]
 		ok = mount.Type == "volume" && mount.Name == c.Volume && mount.Destination == SandboxHome
 	}
+	if ok && c.Network == NetworkWeb {
+		environment := map[string]string{}
+		for _, item := range info.Config.Env {
+			name, value, found := strings.Cut(item, "=")
+			if found {
+				environment[name] = value
+			}
+		}
+		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+			ok = ok && environment[name] == ProxyURL
+		}
+		for _, name := range []string{"NO_PROXY", "no_proxy"} {
+			ok = ok && environment[name] == NoProxyURL
+		}
+	}
 	if !ok {
 		return ErrMismatch
 	}
@@ -263,6 +280,9 @@ func (c DockerConfig) CreateArguments() []string {
 	if c.Network == NetworkWeb {
 		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 			args = append(args, "--env", name+"="+ProxyURL)
+		}
+		for _, name := range []string{"NO_PROXY", "no_proxy"} {
+			args = append(args, "--env", name+"="+NoProxyURL)
 		}
 	}
 	return append(args, "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,mode=1777", c.Image)
