@@ -105,10 +105,10 @@ try {
   const errors = [];
   page.on("response", (r) => { if (r.url().includes("/rpc/") && r.status() >= 500) errors.push(new URL(r.url()).pathname); });
   await page.goto(origin);
-  await page.getByRole("button", { name: "Selecionar Harness e modelo" }).click({ timeout: 30_000 });
-  await page.getByText(modelLabel, { exact: true }).waitFor({ timeout: 45_000 });
+  await page.getByRole("combobox", { name: "Modelos", exact: true }).click({ timeout: 30_000 });
+  await page.getByRole("option", { name: `Pi · ${modelLabel}` }).waitFor({ timeout: 45_000 });
   await page.screenshot({ path: join(evidence, "01-model-selector.png") });
-  await page.getByText(modelLabel, { exact: true }).click();
+  await page.getByRole("option", { name: `Pi · ${modelLabel}` }).click();
   await page.getByRole("button", { name: "Iniciar", exact: true }).click({ timeout: 60_000 });
   const input = page.getByPlaceholder(/Enviar mensagem para/);
   await input.fill("Teste sintético do Persona no Kiri.", { timeout: 30_000 });
