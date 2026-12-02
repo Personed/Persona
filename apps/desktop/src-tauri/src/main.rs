@@ -411,17 +411,21 @@ fn run_supervisor(
                             if state.stopping.load(Ordering::SeqCst) {
                                 return Err("bootstrap cancelled".into());
                             }
-                            let verified =
-                                window
-                                    .cookies_for_url(origin.clone())?
-                                    .iter()
-                                    .any(|cookie| {
-                                        cookie.name() == "persona_session"
-                                            && cookie.value() == token
-                                            && cookie.http_only() == Some(true)
-                                            && cookie.same_site() == Some(SameSite::Strict)
-                                            && cookie.path() == Some("/")
-                                    });
+                            // On WebKit, Wry's cookies_for_url compares Url::domain(),
+                            // which is None for a numeric loopback host. Read the
+                            // ephemeral cookie store and require the exact host ourselves.
+                            #[cfg(target_os = "macos")]
+                            let cookies = window.cookies()?;
+                            #[cfg(not(target_os = "macos"))]
+                            let cookies = window.cookies_for_url(origin.clone())?;
+                            let verified = cookies.iter().any(|cookie| {
+                                (!cfg!(target_os = "macos") || cookie.domain() == origin.host_str())
+                                    && cookie.name() == "persona_session"
+                                    && cookie.value() == token
+                                    && cookie.http_only() == Some(true)
+                                    && cookie.same_site() == Some(SameSite::Strict)
+                                    && cookie.path() == Some("/")
+                            });
                             if verified {
                                 break;
                             }
