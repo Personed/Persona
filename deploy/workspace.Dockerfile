@@ -1,5 +1,21 @@
 ARG NODE_IMAGE=node:24-bookworm-slim
+ARG GO_IMAGE=golang:1.27-bookworm
+ARG RUST_IMAGE=rust:1-bookworm
 ARG WORK_IMAGE=node:24-bookworm-slim
+FROM ${RUST_IMAGE} AS evidence
+WORKDIR /evidence
+COPY crates/persona-evidence/Cargo.toml crates/persona-evidence/Cargo.lock ./
+COPY crates/persona-evidence/src ./src
+RUN cargo build --release --locked
+
+FROM ${GO_IMAGE} AS persona
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -o /out/persona ./cmd/persona
+
 FROM ${NODE_IMAGE} AS daemon
 ARG TARGETARCH
 WORKDIR /build
@@ -9,6 +25,8 @@ RUN npm install --prefix /opt/persona --omit=dev --no-audit --no-fund @modelcont
 FROM ${WORK_IMAGE}
 RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates coreutils curl git python3 xvfb x11-utils dbus dbus-x11 openbox pcmanfm xterm chromium at-spi2-core libxi6 libxtst6 libxrandr2 libgtk-3-0 libnss3 libgbm1 libasound2 fonts-noto-cjk fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/* && groupmod --new-name persona node && usermod --login persona --home /home/persona --move-home node
 COPY --from=daemon --chmod=0755 /build/pi-env /usr/local/bin/pi-env
+COPY --from=persona --chmod=0755 /out/persona /usr/local/bin/persona
+COPY --from=evidence --chmod=0755 /evidence/target/release/persona-evidence /usr/local/bin/persona-evidence
 COPY --from=daemon /opt/persona /opt/persona
 COPY packages/agent/src/harness/worker.mjs packages/agent/src/harness/account-environment.mjs packages/agent/src/harness/http-service.mjs packages/agent/src/harness/native-history.mjs packages/agent/src/harness/gateway.mjs packages/agent/src/harness/tool-results.mjs packages/agent/src/harness/browser-service.mjs packages/agent/src/harness/computer-service.mjs /opt/persona/
 COPY packages/agent/src/harness/pi-auth.mjs packages/agent/src/harness/pi-tools.mjs /opt/persona/

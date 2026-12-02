@@ -14,6 +14,7 @@ import (
 	"github.com/Personed/Persona/internal/approval"
 	"github.com/Personed/Persona/internal/engine"
 	"github.com/Personed/Persona/internal/engine/pi"
+	"github.com/Personed/Persona/internal/evidence"
 	"github.com/Personed/Persona/internal/mcpserver"
 	"github.com/Personed/Persona/internal/memory"
 	"github.com/Personed/Persona/internal/routines"
@@ -51,6 +52,10 @@ type RuntimeOptions struct {
 	// Workspace returns the Bot's working directory on its work computer,
 	// where each native session runs; nil leaves the engine's default.
 	Workspace func(ctx context.Context, botID int64) (string, error)
+	// Evidence records execution proof when the Rust recorder is installed.
+	Evidence *evidence.Service
+	// EvidenceEnvironment describes the real work computer for the proof manifest.
+	EvidenceEnvironment func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
 	// Skills resolves the skills an input selects; nil finds none.
 	Skills SkillLister
 	Now    func() time.Time
@@ -59,15 +64,17 @@ type RuntimeOptions struct {
 // Runtime admits chat input as durable submissions and tasks and runs each
 // task in a native engine session, Runtime in packages/agent/src/runtime.
 type Runtime struct {
-	a         *Agent
-	h         *Harness
-	engine    engine.Engine
-	native    bool
-	tools     tools.Registry
-	approvals *approval.Service
-	memory    *memory.Service
-	workspace func(ctx context.Context, botID int64) (string, error)
-	skills    SkillLister
+	a           *Agent
+	h           *Harness
+	engine      engine.Engine
+	native      bool
+	tools       tools.Registry
+	approvals   *approval.Service
+	memory      *memory.Service
+	workspace   func(ctx context.Context, botID int64) (string, error)
+	evidence    *evidence.Service
+	environment func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
+	skills      SkillLister
 	// inspected holds each engine's last connection check by provider, as
 	// the connection cache in packages/agent/src/harness/connections.ts.
 	inspectMu sync.Mutex
@@ -104,7 +111,7 @@ func NewRuntime(a *Agent, opts RuntimeOptions) *Runtime {
 		registry = tools.NewRegistry()
 	}
 	return &Runtime{a: a, h: a.Harness, engine: opts.Engine, native: opts.Native, tools: registry, approvals: opts.Approvals,
-		memory: opts.Memory, workspace: opts.Workspace, skills: opts.Skills, now: now,
+		memory: opts.Memory, workspace: opts.Workspace, evidence: opts.Evidence, environment: opts.EvidenceEnvironment, skills: opts.Skills, now: now,
 		stopping: map[int64]chan struct{}{}, workers: map[int64]*worker{}}
 }
 
@@ -655,7 +662,7 @@ func joinInstructions(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), "\n\n")
 }
 
-func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task int64, in taskInput, config EngineConfig, sessionID string, p *projection) string {
+func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task int64, in taskInput, config EngineConfig, sessionID string, p *projection) (failure string) {
 	if r.engine == nil {
 		return "引擎尚未配置。"
 	}
@@ -736,6 +743,38 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 			options.Model = engine.Model{Provider: provider, ModelID: model}
 		}
 	}
+	var recorder *evidence.Recording
+	if r.evidence != nil {
+		runtimeInfo := evidence.RuntimeInfo{Kind: "process", Workspace: options.WorkDir}
+		if r.environment != nil {
+			if current, envErr := r.environment(ctx, bot); envErr == nil {
+				runtimeInfo = current
+				runtimeInfo.Workspace = options.WorkDir
+			}
+		}
+		limitations := []string{}
+		if runtimeInfo.Kind != "process" && runtimeInfo.ContainerID == "" {
+			limitations = append(limitations, "container identity and image digest are not yet exposed by the Kiri compatibility layer")
+		}
+		recorder, err = r.evidence.Start(ctx, evidence.ExecutionMeta{BotID: bot, TaskID: task, Runtime: runtimeInfo, Limitations: limitations})
+		if err != nil {
+			return err.Error()
+		}
+		if recorder != nil {
+			defer func() {
+				status := "complete"
+				if failure != "" {
+					status = "failed"
+					if failure == "工作已停止。" {
+						status = "cancelled"
+					}
+				}
+				_ = recorder.Finish(status, nil, failure)
+			}()
+			_ = recorder.Event("execution_start", map[string]any{"botId": bot, "taskId": task, "workDir": options.WorkDir, "model": options.Model})
+			options.Stderr = evidence.StreamWriter{Recording: recorder, Stream: "stderr"}
+		}
+	}
 	session, err := r.engine.Start(ctx, options)
 	if err != nil {
 		return err.Error()
@@ -756,7 +795,7 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 			return
 		}
 		p.emit(ctx, e)
-	})
+	}, recorder)
 	cursor := "pi:"
 	if c, ok := session.(interface {
 		Checkpoint(context.Context) (string, error)
@@ -776,7 +815,6 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	p.emit(ctx, map[string]any{"type": "accepted", "id": cursor})
 	p.flush(ctx)
 	go r.steer(bot, w)
-	var failure string
 	select {
 	case failure = <-settled:
 	case <-ctx.Done():
@@ -788,11 +826,14 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 
 // consume projects the session's Pi frames until the prompt settles, and
 // sends the failure ("" when the answer stopped normally).
-func (r *Runtime) consume(ctx context.Context, session engine.Session, emit func(map[string]any)) <-chan string {
+func (r *Runtime) consume(ctx context.Context, session engine.Session, emit func(map[string]any), recorder *evidence.Recording) <-chan string {
 	settled := make(chan string, 1)
 	go func() {
 		var projection pi.Projection
 		for event := range session.Events() {
+			if recorder != nil {
+				_ = recorder.Event("engine_raw", event.Data)
+			}
 			if ctx.Err() != nil {
 				return
 			}

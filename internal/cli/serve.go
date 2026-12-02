@@ -21,6 +21,7 @@ import (
 	"github.com/Personed/Persona/internal/contract"
 	"github.com/Personed/Persona/internal/delivery"
 	"github.com/Personed/Persona/internal/engine/pi"
+	"github.com/Personed/Persona/internal/evidence"
 	"github.com/Personed/Persona/internal/history"
 	"github.com/Personed/Persona/internal/hosting"
 	"github.com/Personed/Persona/internal/localmodels"
@@ -127,6 +128,7 @@ func serve(ctx context.Context, args []string, stdout io.Writer) error {
 	// history: discarding an upload checks only the Go chats, so it must never
 	// see artifacts that TypeScript chats reference.
 	filesRoot := filepath.Join(*dataDir, "persona-go.sqlite.files")
+	evidenceSvc := evidence.NewService(filepath.Join(*dataDir, "evidence"), "")
 	bots, err := agent.Open(ctx, records, agent.Options{
 		Models:    agent.NewLocalModels(localmodels.DefaultEndpoints()),
 		FilesRoot: filesRoot,
@@ -210,8 +212,11 @@ func serve(ctx context.Context, args []string, stdout io.Writer) error {
 		routineSvc.Deliver = func(ctx context.Context, call tools.Call, text string) error {
 			return deliverySvc.Deliver(ctx, call, delivery.Message{Notice: &delivery.Notice{Text: text}})
 		}
+		computerTools := evidence.WrapRegistry(computers.NativeTools(registry, catalog), evidenceSvc)
 		runtime = agent.NewRuntime(bots, agent.RuntimeOptions{Engine: engine, Native: true,
-			Tools: computers.NativeTools(registry, catalog), Approvals: approvals, Memory: memorySvc, Skills: skillSvc,
+			Tools: computerTools, Approvals: approvals, Memory: memorySvc, Skills: skillSvc,
+			Evidence:            evidenceSvc,
+			EvidenceEnvironment: catalog.EvidenceEnvironment,
 			Workspace: func(ctx context.Context, botID int64) (string, error) {
 				_, dir, err := catalog.Workspace(ctx, botID)
 				if err == nil {

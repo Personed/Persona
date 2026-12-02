@@ -2,8 +2,15 @@
 # static persona binary with the web UI embedded on distroless, no Node.
 ARG GO_IMAGE=golang:1.27-bookworm
 ARG NODE_IMAGE=node:24-bookworm-slim
+ARG RUST_IMAGE=rust:1-bookworm
 ARG DOCKER_CLI_IMAGE=docker:29-cli
 FROM ${DOCKER_CLI_IMAGE} AS docker
+FROM ${RUST_IMAGE} AS evidence
+WORKDIR /evidence
+COPY crates/persona-evidence/Cargo.toml crates/persona-evidence/Cargo.lock ./
+COPY crates/persona-evidence/src ./src
+RUN cargo build --release --locked
+
 FROM ${NODE_IMAGE} AS web
 WORKDIR /app
 RUN npm install --global pnpm@10.20.0
@@ -31,6 +38,7 @@ COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 # falls back to the legacy builder, which workspace.Dockerfile does not support.
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 COPY --from=build /out/persona /usr/local/bin/persona
+COPY --from=evidence /evidence/target/release/persona-evidence /usr/local/bin/persona-evidence
 COPY --from=build --chown=1000:1000 /data /data
 COPY contracts/api /app/contracts/api
 COPY deploy/release.json /app/deploy/release.json

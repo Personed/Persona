@@ -21,6 +21,8 @@ type Command struct {
 	Dir  string
 	// Env replaces the environment when non-nil.
 	Env []string
+	// Stderr receives diagnostics in addition to the bounded error tail.
+	Stderr io.Writer
 }
 
 // Process is one running Pi. Its stdout carries only protocol records; stderr
@@ -69,7 +71,11 @@ func Start(command Command) (*Process, error) {
 	closeAll(inR, outW, errW)
 	p := &Process{cmd: cmd, stdin: inW, stdout: outR, done: make(chan struct{})}
 	p.tree = track(cmd.Process)
-	go func() { _, _ = io.Copy(&p.stderr, errR); _ = errR.Close() }()
+	stderr := io.Writer(&p.stderr)
+	if command.Stderr != nil {
+		stderr = io.MultiWriter(&p.stderr, command.Stderr)
+	}
+	go func() { _, _ = io.Copy(stderr, errR); _ = errR.Close() }()
 	go func() {
 		p.err = cmd.Wait()
 		close(p.done)

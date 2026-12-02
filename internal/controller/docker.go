@@ -85,6 +85,8 @@ func (d *Docker) exists(ctx context.Context, filters ...string) (bool, error) {
 }
 
 type containerInfo struct {
+	ID    string
+	Image string
 	State struct {
 		Running bool
 		Health  *struct{ Status string }
@@ -187,6 +189,21 @@ func (d *Docker) verify(info containerInfo) error {
 		return ErrMismatch
 	}
 	return nil
+}
+
+// RuntimeMetadata identifies the exact container image and instance used for execution evidence.
+type RuntimeMetadata struct {
+	ContainerID string
+	ImageDigest string
+}
+
+// Evidence returns the live container identity without changing its lifecycle.
+func (d *Docker) Evidence(ctx context.Context) (RuntimeMetadata, error) {
+	info, err := d.inspectContainer(ctx, d.config.Names().Container)
+	if err != nil {
+		return RuntimeMetadata{}, err
+	}
+	return RuntimeMetadata{ContainerID: info.ID, ImageDigest: info.Image}, nil
 }
 
 // CheckNetwork verifies the egress policy without changing it: the proxy for web,

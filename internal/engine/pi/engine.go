@@ -356,10 +356,11 @@ func (e *Engine) open(ctx context.Context, botID int64) (*conn, error) {
 	}
 	env = append(env, "PERSONA_PI_TOOLS="+path)
 	p, err := Start(Command{
-		Path: e.config.Command,
-		Args: append(args, e.config.Args...),
-		Dir:  l.options.WorkDir,
-		Env:  mergeEnv(e.config.Env, env),
+		Path:   e.config.Command,
+		Args:   append(args, e.config.Args...),
+		Dir:    l.options.WorkDir,
+		Env:    mergeEnv(e.config.Env, env),
+		Stderr: l.options.Stderr,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("pi: start: %w", err)

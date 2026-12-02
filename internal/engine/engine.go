@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"io"
 )
 
 // Model selects a provider model, matching the API's {provider, modelId}.
@@ -26,6 +27,8 @@ type SessionOptions struct {
 	// Tools are product tools declared to the engine (Pi reaches them through native MCP).
 	Tools []ToolSpec
 	Env   map[string]string
+	// Stderr receives the engine process diagnostics while the session runs.
+	Stderr io.Writer
 }
 
 // ToolSpec declares one product tool to the engine.
