@@ -61,10 +61,12 @@ try {
     }));
     await writeFile("/home/persona/persona-e2e-endpoint.mjs", \`
       import { createServer } from "node:http";
+      import { appendFile } from "node:fs/promises";
       const id = "chatcmpl-fixture";
       const separator = String.fromCharCode(10, 10);
       createServer(async (req, res) => {
         if (req.url === "/health") { res.end("ok"); return; }
+        await appendFile("/home/persona/persona-e2e-http.log", "model request" + String.fromCharCode(10));
         if (req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
         for await (const _ of req) {}
         const common = { id, model: "fixture", created: 1, object: "chat.completion.chunk" };
@@ -117,7 +119,10 @@ try {
   const admitted = await sent;
   console.log("task submission HTTP", admitted.status());
   assert.ok(admitted.ok(), "Persona did not accept the task");
-  await page.getByText(marker, { exact: true }).waitFor({ timeout: 120_000 });
+  const reply = page.getByText(marker, { exact: true });
+  const aborted = page.getByText("引擎连接未完成。请检查工作电脑。", { exact: true });
+  await reply.or(aborted).first().waitFor({ timeout: 120_000 });
+  assert.equal(await reply.isVisible(), true, "The Bot reported that its engine connection failed");
   await page.screenshot({ path: join(evidence, "02-task-response.png") });
   await page.reload();
   await page.getByText(marker, { exact: true }).waitFor({ timeout: 45_000 });
@@ -126,6 +131,10 @@ try {
   console.log("PERSONA_KIRI_BROWSER_TASK_E2E_OK");
 } catch (error) {
   if (typeof error.cause?.stderr === "string") console.error(error.cause.stderr.slice(-1800));
+  if (container) {
+    try { console.log("Synthetic endpoint:", execKiri(["exec", container, "cat", "/home/persona/persona-e2e-http.log"]).trim()); }
+    catch { console.log("Synthetic endpoint: no non-health request recorded"); }
+  }
   if (context) {
     const page = context.pages()[0];
     if (page) {
