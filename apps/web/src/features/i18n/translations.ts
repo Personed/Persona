@@ -125,7 +125,7 @@ export const translations: Record<Language, Record<string, string>> = {
     运行模型: "Modelo em execução",
     "选择 Harness 和模型": "Selecionar Harness e modelo",
     "正在保存…": "Salvando…",
-    配置连接: "Configurar conexão",
+    配置连接: "Conectar conta de IA",
     "账号和程序由管理员配置。":
       "Contas e programas são configurados pelo administrador.",
     返回模型: "Voltar aos modelos",
@@ -808,7 +808,7 @@ export const translations: Record<Language, Record<string, string>> = {
     运行模型: "Running model",
     "选择 Harness 和模型": "Select Harness and model",
     "正在保存…": "Saving…",
-    配置连接: "Configure connection",
+    配置连接: "Connect AI account",
     "账号和程序由管理员配置。":
       "Accounts and programs are configured by admin.",
     返回模型: "Back to models",
