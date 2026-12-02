@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -721,5 +723,39 @@ func TestRecordRemoteTestReportsReadsInsideWorkComputer(t *testing.T) {
 		return artifact.Kind == "test-report" && artifact.Bytes == int64(len(report))
 	}) {
 		t.Fatalf("remote test report missing from manifest: %+v", manifest.Artifacts)
+	}
+}
+
+func TestRecordCommandEvidenceStoresSeparatedOutput(t *testing.T) {
+	if evidence.DiscoverProgram() == "" {
+		t.Skip("persona-evidence binary is not built")
+	}
+	service := evidence.NewService(t.TempDir(), "")
+	recording, err := service.Start(context.Background(), evidence.ExecutionMeta{BotID: 1, TaskID: 3, Runtime: evidence.RuntimeInfo{Kind: "process"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordCommandEvidence(recording, json.RawMessage(`{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"printf hi"}}`))
+	recordCommandEvidence(recording, json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[{"type":"text","text":"hi"}],"details":{"exitCode":0,"stdout":"hi","stderr":"warn"}}}`))
+	if err := recording.Finish("complete", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := evidence.ReadManifest(recording.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]bool{}
+	for _, artifact := range manifest.Artifacts {
+		kinds[artifact.Kind] = true
+	}
+	if !kinds["stdout"] || !kinds["stderr"] {
+		t.Fatalf("separated command output missing: %+v", manifest.Artifacts)
+	}
+	rawEvents, err := os.ReadFile(filepath.Join(recording.Dir(), "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawEvents), `"command_end"`) || !strings.Contains(string(rawEvents), `"exitCode":0`) || !strings.Contains(string(rawEvents), `"outputSeparation":true`) {
+		t.Fatalf("command completion evidence incomplete: %s", rawEvents)
 	}
 }

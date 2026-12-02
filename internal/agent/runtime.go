@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -1003,6 +1005,97 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	return failure
 }
 
+// recordCommandEvidence preserves model-invoked shell commands and their exact
+// output when Pi exposes separated streams. Combined output is never relabeled
+// as exact stdout.
+func recordCommandEvidence(recorder *evidence.Recording, raw json.RawMessage) {
+	var frame struct {
+		Type       string          `json:"type"`
+		ToolCallID string          `json:"toolCallId"`
+		ToolName   string          `json:"toolName"`
+		Args       json.RawMessage `json:"args"`
+		Result     json.RawMessage `json:"result"`
+		IsError    bool            `json:"isError"`
+	}
+	if json.Unmarshal(raw, &frame) != nil || (frame.ToolName != "bash" && frame.ToolName != "powershell" && frame.ToolName != "cmd" && frame.ToolName != "sh") {
+		return
+	}
+	if frame.Type == "tool_execution_start" {
+		var args any
+		_ = json.Unmarshal(frame.Args, &args)
+		_ = recorder.Event("command_start", map[string]any{"callId": frame.ToolCallID, "tool": frame.ToolName, "args": args})
+		return
+	}
+	if frame.Type != "tool_execution_end" {
+		return
+	}
+	var result struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Details map[string]any `json:"details"`
+	}
+	_ = json.Unmarshal(frame.Result, &result)
+	text := strings.Builder{}
+	for _, part := range result.Content {
+		if part.Type == "text" {
+			if text.Len() > 0 {
+				text.WriteByte('\n')
+			}
+			text.WriteString(part.Text)
+		}
+	}
+	output := text.String()
+	exitCode, hasExit := numberField(result.Details, "exitCode", "exit_code", "code")
+	stdout, hasStdout := stringField(result.Details, "stdout")
+	stderr, hasStderr := stringField(result.Details, "stderr")
+	artifactIDs := map[string]string{}
+	if hasStdout && stdout != "" {
+		if err := recorder.Artifact(evidence.ArtifactMeta{Kind: "stdout", Name: "command-stdout.txt", MimeType: "text/plain", CallID: frame.ToolCallID}, []byte(stdout)); err == nil {
+			artifactIDs["stdout"] = sha256HexEvidence([]byte(stdout))
+		}
+	}
+	if hasStderr && stderr != "" {
+		if err := recorder.Artifact(evidence.ArtifactMeta{Kind: "stderr", Name: "command-stderr.txt", MimeType: "text/plain", CallID: frame.ToolCallID}, []byte(stderr)); err == nil {
+			artifactIDs["stderr"] = sha256HexEvidence([]byte(stderr))
+		}
+	}
+	combined := !hasStdout && !hasStderr && output != ""
+	if combined {
+		if err := recorder.Artifact(evidence.ArtifactMeta{Kind: "trace", Name: "command-output.txt", MimeType: "text/plain", CallID: frame.ToolCallID}, []byte(output)); err == nil {
+			artifactIDs["combinedOutput"] = sha256HexEvidence([]byte(output))
+		}
+	}
+	payload := map[string]any{
+		"callId": frame.ToolCallID, "tool": frame.ToolName, "failed": frame.IsError,
+		"artifacts": artifactIDs, "outputSeparation": hasStdout || hasStderr,
+	}
+	if hasExit {
+		payload["exitCode"] = exitCode
+	}
+	_ = recorder.Event("command_end", payload)
+}
+
+func numberField(value map[string]any, names ...string) (int, bool) {
+	for _, name := range names {
+		if number, ok := value[name].(float64); ok {
+			return int(number), true
+		}
+	}
+	return 0, false
+}
+
+func stringField(value map[string]any, name string) (string, bool) {
+	text, ok := value[name].(string)
+	return text, ok
+}
+
+func sha256HexEvidence(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // evidenceEventPayload keeps engine ordering and metadata without duplicating
 // image bytes already stored as screenshot artifacts.
 func evidenceEventPayload(frame json.RawMessage) any {
@@ -1048,6 +1141,7 @@ func (r *Runtime) consume(ctx context.Context, session engine.Session, emit func
 		for event := range session.Events() {
 			if recorder != nil {
 				_ = recorder.Event("engine_raw", evidenceEventPayload(event.Data))
+				recordCommandEvidence(recorder, event.Data)
 			}
 			if ctx.Err() != nil {
 				return
