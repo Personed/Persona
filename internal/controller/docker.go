@@ -224,6 +224,9 @@ func (d *Docker) Evidence(ctx context.Context) (RuntimeMetadata, error) {
 		return RuntimeMetadata{}, err
 	}
 	metadata := RuntimeMetadata{ContainerID: info.ID}
+	if strings.HasPrefix(info.Image, "sha256:") {
+		metadata.ImageDigest = info.Image
+	}
 	out, err := d.command(ctx, "docker", "image", "inspect", "--format", "{{json .RepoDigests}}", info.Image)
 	if err != nil {
 		return metadata, nil

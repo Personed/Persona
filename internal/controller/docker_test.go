@@ -191,6 +191,20 @@ func TestInspect(t *testing.T) {
 	}
 }
 
+func TestEvidenceFallsBackToImmutableImageID(t *testing.T) {
+	d, fake := newTestDocker(t, testConfig(NetworkRestricted))
+	image := "sha256:2f0ed76cbfac23c25d842c23a47ff6c97ceb282406a168dfa0a840f02a269c53"
+	fake.on(inspectWork, `{"ID":"container-id","Image":"`+image+`"}`)
+	fake.on("docker image inspect --format {{json .RepoDigests}} "+image, `[]`)
+	metadata, err := d.Evidence(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.ContainerID != "container-id" || metadata.ImageDigest != image {
+		t.Fatalf("metadata = %+v", metadata)
+	}
+}
+
 func TestInspectRejectsMismatchedContainer(t *testing.T) {
 	config := testConfig(NetworkRestricted)
 	for name, change := range map[string]func(map[string]any){
