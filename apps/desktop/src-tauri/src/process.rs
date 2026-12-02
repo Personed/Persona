@@ -213,7 +213,7 @@ impl OwnedProcess {
     }
 
     #[cfg(unix)]
-    fn kill_group(&self) -> io::Result<()> {
+    fn kill_group(&mut self) -> io::Result<()> {
         let leader = self.child.id() as libc::pid_t;
         if self.reaped || unsafe { libc::kill(-leader, libc::SIGKILL) } == 0 {
             return Ok(());
