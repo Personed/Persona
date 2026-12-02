@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/rpc"
@@ -181,6 +182,26 @@ func (s *services) setIsolated(botID int64, on bool) {
 	} else {
 		delete(s.isolated, botID)
 	}
+}
+
+// closeService asks the shared worker to end one Bot's service driver. Unlike
+// closeRecord it leaves the workspace and the Bot's running task attached.
+func (s *services) closeService(ctx context.Context, recordID string, botID int64, service string) {
+	record, err := s.c.recordOf(ctx, recordID)
+	if err != nil {
+		return
+	}
+	key := keyFor(recordID)
+	s.mu.Lock()
+	cached := s.workers[key]
+	s.mu.Unlock()
+	if cached == nil {
+		return
+	}
+	dir := s.c.target(*record).workDir(botID)
+	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _ = (*cached).ComputerRequest(closeCtx, worker.ComputerInput{Action: "close", Service: service, Dir: dir})
 }
 
 // closeRecord ends every worker for the record (disable/close, services.ts

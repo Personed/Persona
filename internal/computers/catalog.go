@@ -609,7 +609,7 @@ func (c *Catalog) ServiceSettings(ctx context.Context, botID int64, service stri
 		return nil
 	})
 	if err == nil && !enabled {
-		c.svcs.closeRecord(computerID)
+		c.svcs.closeService(ctx, computerID, botID, service)
 	}
 	return err
 }

@@ -950,3 +950,27 @@ func TestBrowserCLICancelKillsInheritedPipeHolder(t *testing.T) {
 		t.Fatalf("browserCLI waited for an inherited pipe: %s", elapsed)
 	}
 }
+
+func TestComputerCloseServiceKeepsWorker(t *testing.T) {
+	eachComputer(t, func(t *testing.T, dir string, dial func(map[string]*MCPConfig) *Client) {
+		client := dial(nil)
+		ctx := context.Background()
+		before, err := client.Observe(ctx, "browser")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.ComputerRequest(ctx, ComputerInput{Action: "close", Service: "browser", Dir: dir}); err != nil {
+			t.Fatal(err)
+		}
+		after, err := client.Observe(ctx, "browser")
+		if err != nil {
+			t.Fatalf("worker did not reopen the closed browser driver: %v", err)
+		}
+		if text(t, after) == text(t, before) {
+			t.Fatal("close kept the old browser driver")
+		}
+		if code, err := client.Exec(ctx, ExecOptions{Dir: dir, Command: "exit 0"}); err != nil || code != 0 {
+			t.Fatalf("workspace worker closed with the browser driver: code %d, %v", code, err)
+		}
+	})
+}

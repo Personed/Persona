@@ -30,7 +30,7 @@ import (
 // browser (agent-browser) driver. Dir is the Bot work directory; its .persona
 // folder holds the browser profile and the computer-use journal.
 type ComputerInput struct {
-	Action    string          `json:"action"` // catalog, call, verify, restart, prepare, install, mode, settle, view
+	Action    string          `json:"action"` // catalog, call, verify, restart, close, prepare, install, mode, settle, view
 	Service   string          `json:"service"`
 	Dir       string          `json:"dir"`
 	TaskID    int64           `json:"taskId,omitempty"`
@@ -159,6 +159,13 @@ func (s *server) computer(ctx context.Context, input ComputerInput) (*ComputerRe
 		}
 		defer lane.Unlock()
 		return s.restartBrowser(ctx, input, journal, marker)
+	case "close":
+		lane := s.computerLane(key)
+		if !lane.TryLock() {
+			return nil, errComputerBusy
+		}
+		defer lane.Unlock()
+		return s.closeComputer(ctx, input, key)
 	case "view":
 		return s.view(ctx, input, key, marker)
 	case "prepare", "install", "mode", "settle":
@@ -301,6 +308,29 @@ func (s *server) computer(ctx context.Context, input ComputerInput) (*ComputerRe
 		return nil, entry.Error
 	}
 	return &ComputerResult{Result: entry.Result}, nil
+}
+
+// closeComputer ends one service driver without ending the worker that also
+// serves the workspace. A browser close includes its session daemon; desktop
+// teardown is the driver process owned by the MCP session.
+func (s *server) closeComputer(ctx context.Context, input ComputerInput, key string) (*ComputerResult, error) {
+	config, err := driverConfig(input)
+	if err != nil {
+		return nil, err
+	}
+	s.computersMu.Lock()
+	old := s.computers[key]
+	delete(s.computers, key)
+	s.computersMu.Unlock()
+	if old != nil {
+		old.session.close()
+	}
+	if input.Service == "browser" {
+		if err := closeBrowser(ctx, config); err != nil {
+			return nil, err
+		}
+	}
+	return &ComputerResult{}, nil
 }
 
 // restartBrowser closes the Bot browser and its daemon, then reconnects with
