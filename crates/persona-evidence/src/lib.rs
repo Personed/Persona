@@ -675,9 +675,9 @@ impl Recorder {
             );
         }
         if matches!(video, Ok(Some(_))) {
-            self.meta
-                .limitations
-                .retain(|item| item != "video capture is not active unless frame artifacts are supplied");
+            self.meta.limitations.retain(|item| {
+                item != "video capture is not active unless frame artifacts are supplied"
+            });
         }
         self.finished = true;
         if !matches!(status, "complete" | "failed" | "cancelled" | "interrupted") {
