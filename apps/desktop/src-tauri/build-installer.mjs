@@ -31,6 +31,37 @@ const serviceBin = process.env.PERSONA_SERVICE_BIN;
 if (!serviceBin)
   throw new Error("PERSONA_SERVICE_BIN must point at the built persona binary");
 await cp(serviceBin, join(stage, "runtime", "persona.exe"));
+const evidenceManifest = join(
+  base,
+  "..",
+  "..",
+  "..",
+  "crates",
+  "persona-evidence",
+  "Cargo.toml",
+);
+let evidenceBin = process.env.PERSONA_EVIDENCE_BIN;
+if (!evidenceBin) {
+  const evidence = spawnSync(
+    "cargo",
+    ["build", "--manifest-path", evidenceManifest, "--release", "--locked"],
+    { stdio: "inherit", windowsHide: true },
+  );
+  if (evidence.error || evidence.status !== 0)
+    throw evidence.error ?? new Error("Evidence recorder build failed.");
+  evidenceBin = join(
+    base,
+    "..",
+    "..",
+    "..",
+    "crates",
+    "persona-evidence",
+    "target",
+    "release",
+    "persona-evidence.exe",
+  );
+}
+await cp(evidenceBin, join(stage, "runtime", "persona-evidence.exe"));
 await cp(
   join(base, "..", "..", "..", "contracts", "api"),
   join(stage, "runtime", "contracts", "api"),
@@ -39,6 +70,7 @@ await cp(
 for (const entry of [
   "runtime/release.json",
   "runtime/persona.exe",
+  "runtime/persona-evidence.exe",
   "runtime/contracts/api/procedures.json",
   "runtime/node_modules/@persona/hosting/src/stack.ts",
   "runtime/node_modules/@persona/hosting/src/install.ts",
