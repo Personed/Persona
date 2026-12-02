@@ -88,7 +88,7 @@ await writeFile(
   JSON.stringify({ pilot: true, node: process.versions.node }),
 );
 const runtimeSmoke = spawnSync(
-  join(stage, nodeName),
+  join(stage, "node.exe"),
   [
     "--input-type=module",
     "-e",
