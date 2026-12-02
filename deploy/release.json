@@ -1,6 +1,6 @@
 {
   "version": "0.1.0",
-  "serviceImage": "persona-service:0.1.0",
+  "serviceImage": "persona-service:0.1.0-kiri.1",
   "serviceBuild": { "context": ".", "dockerfile": "deploy/Dockerfile" },
   "workImage": "persona-workspace:4",
   "proxyImage": "persona-egress:1",

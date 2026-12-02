@@ -25,6 +25,7 @@ import {
   handoffInstructions,
   requestInstructions,
 } from "./budget.ts";
+import { resolveDefaultEngineCommand } from "./engine-command.ts";
 import { conversationHistory } from "./history.ts";
 import { EngineInputs } from "./inputs.ts";
 import { EngineRequestRejected } from "./json-lines.ts";
@@ -602,10 +603,13 @@ export class EngineExecution {
           };
         }, context);
       const resumed = Boolean(doc.sessionId);
+      const command =
+        doc.config.command ??
+        (await resolveDefaultEngineCommand(active.process, provider));
       active.session = await provider.open({
         mcp: { servers, inheritNative: inherited },
         process: active.process,
-        config: doc.config,
+        config: command ? { ...doc.config, command } : doc.config,
         sessionId: memoryReview ? (snapshot.sessionId ?? null) : doc.sessionId,
         instructions,
         approve: (approval) => approve(approval, active.controller.signal),
