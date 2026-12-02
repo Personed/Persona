@@ -216,20 +216,30 @@ func serve(ctx context.Context, args []string, stdout io.Writer) error {
 	// see artifacts that TypeScript chats reference.
 	filesRoot := filepath.Join(*dataDir, "persona-go.sqlite.files")
 	evidenceSvc := evidence.NewService(filepath.Join(*dataDir, "evidence"), "")
-	bots, err := agent.Open(ctx, records, agent.Options{
-		Models:    agent.NewLocalModels(localmodels.DefaultEndpoints()),
-		FilesRoot: filesRoot,
-	})
-	if err != nil {
-		return err
-	}
-	// Managed MCP secrets and Jev keys share the hosting credential store with
-	// the TypeScript service.
+	// Managed MCP secrets, provider keys and Jev keys share the hosting
+	// credential store with the TypeScript service.
 	credentials, err := hosting.OpenCredentials(ctx, *dataDir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = credentials.Close() }()
+	cloudModels, err := agent.NewCloudModels(func(ctx context.Context, provider string) (bool, error) {
+		_, err := credentials.Get(ctx, hosting.Ref{Scope: "provider", Name: provider})
+		if errors.Is(err, hosting.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	})
+	if err != nil {
+		return err
+	}
+	bots, err := agent.Open(ctx, records, agent.Options{
+		Models:    agent.NewCompositeModels(cloudModels, agent.NewLocalModels(localmodels.DefaultEndpoints())),
+		FilesRoot: filesRoot,
+	})
+	if err != nil {
+		return err
+	}
 	serviceCfg := computers.ServiceConfig{
 		DataDir:    *dataDir,
 		FilesRoot:  filesRoot,
