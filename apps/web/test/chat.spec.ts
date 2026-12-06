@@ -1766,15 +1766,17 @@ test("text contrast, keyboard focus and message scrolling meet the UI contract",
     .getByLabel("你的消息")
     .getByRole("button", { name: "展开", exact: true })
     .click();
+  const transcript = page.locator(".transcript");
   await expect
     .poll(() =>
-      page
-        .locator(".transcript")
-        .evaluate((element) => element.scrollHeight > element.clientHeight),
+      transcript.evaluate(
+        (element) => element.scrollHeight > element.clientHeight,
+      ),
     )
     .toBe(true);
-  await page.locator(".transcript").hover();
-  await page.mouse.wheel(0, -10000);
+  await transcript.focus();
+  await expect(transcript).toBeFocused();
+  await page.keyboard.press("PageUp");
   await expect(page.getByRole("button", { name: "返回最新" })).toBeVisible();
   await page.getByRole("button", { name: "停止生成" }).click();
   await page.getByRole("button", { name: "返回最新" }).click();
