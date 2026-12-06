@@ -45,6 +45,10 @@ if [ -z "$project" ] && [ -n "$compose_env" ]; then
   # "kiri compose config" requires the daemon we have not selected yet.
   compose_cli=docker
   if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+    if [ "$engine" = docker ]; then
+      echo 'Docker Compose is required when PERSONA_DEPLOY_ENGINE=docker.' >&2
+      exit 1
+    fi
     if ! command -v kiri >/dev/null 2>&1; then
       sh deploy/install-kiri.sh
     fi

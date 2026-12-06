@@ -125,6 +125,14 @@ test("an invalid engine exits before installing a Compose CLI", (t) => {
   assert.equal(existsSync(join(f.dir, "calls")), false);
 });
 
+test("explicit Docker deployment does not install Kiri when Compose is missing", (t) => {
+  const f = fixture(t);
+  const result = f.run({ PERSONA_DEPLOY_ENGINE: "docker" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Docker Compose is required/);
+  assert.equal(existsSync(join(f.dir, "calls")), false);
+});
+
 test("a healthy Kiri stack stays selected if only the host HTTP check fails", (t) => {
   const f = fixture(t);
   f.install();
