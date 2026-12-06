@@ -1759,6 +1759,7 @@ test("text contrast, keyboard focus and message scrolling meet the UI contract",
         .evaluate((element) => getComputedStyle(element).borderColor),
     )
     .toBe(restingBorder);
+  await control("gate");
   await input.fill("长消息\n".repeat(80));
   await input.press("Enter");
   await expect(page.getByRole("button", { name: "停止生成" })).toBeVisible();
@@ -1769,18 +1770,20 @@ test("text contrast, keyboard focus and message scrolling meet the UI contract",
   const transcript = page.locator(".transcript");
   await expect
     .poll(() =>
-      transcript.evaluate(
-        (element) => element.scrollHeight > element.clientHeight,
-      ),
+      transcript.evaluate((element) => {
+        const bottom = element.scrollHeight - element.clientHeight;
+        return bottom > 2 && bottom - element.scrollTop <= 2;
+      }),
     )
     .toBe(true);
   await transcript.focus();
   await expect(transcript).toBeFocused();
   await page.keyboard.press("PageUp");
-  await expect(page.getByRole("button", { name: "返回最新" })).toBeVisible();
+  const latest = page.getByRole("button", { name: "返回最新", exact: true });
+  await expect(latest).toBeVisible();
+  await latest.click();
+  await expect(latest).toHaveCount(0);
   await page.getByRole("button", { name: "停止生成" }).click();
-  await page.getByRole("button", { name: "返回最新" }).click();
-  await expect(page.getByRole("button", { name: "返回最新" })).toHaveCount(0);
 });
 
 test("appearance follows the system, persists, and syncs between tabs", async ({
