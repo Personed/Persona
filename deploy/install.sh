@@ -18,6 +18,12 @@ case "${1:-node}" in
     ;;
 esac
 
+engine=${PERSONA_DEPLOY_ENGINE:-}
+case "$engine" in
+  ''|docker|kiri) ;;
+  *) echo 'PERSONA_DEPLOY_ENGINE must be docker or kiri.' >&2; exit 2 ;;
+esac
+
 as_admin() {
   if [ "$(id -u)" -eq 0 ]; then
     "$@"
@@ -76,7 +82,6 @@ case "$project" in
 esac
 state_dir=data/deploy-engines
 state_file=$state_dir/$project
-engine=${PERSONA_DEPLOY_ENGINE:-}
 docker_host=unix:///var/run/docker.sock
 
 run_docker() {
@@ -132,10 +137,6 @@ if [ -z "$engine" ]; then
 fi
 # Stage the selection before changing a service and publish it after Compose
 # reports it healthy. The previous selection survives a failed migration.
-case "$engine" in
-  docker|kiri) ;;
-  *) echo 'PERSONA_DEPLOY_ENGINE must be docker or kiri.' >&2; exit 2 ;;
-esac
 (umask 077; mkdir -p "$state_dir")
 pending=$(mktemp "$state_dir/.engine.XXXXXX")
 owner_code_directory=

@@ -117,6 +117,14 @@ test("first Kiri install resolves a dotenv project before starting the daemon", 
   assert.equal(existsSync(join(f.dir, "data/deploy-engines/deploy")), false);
 });
 
+test("an invalid engine exits before installing a Compose CLI", (t) => {
+  const f = fixture(t);
+  const result = f.run({ PERSONA_DEPLOY_ENGINE: "invalid" });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /PERSONA_DEPLOY_ENGINE must be docker or kiri/);
+  assert.equal(existsSync(join(f.dir, "calls")), false);
+});
+
 test("a healthy Kiri stack stays selected if only the host HTTP check fails", (t) => {
   const f = fixture(t);
   f.install();
