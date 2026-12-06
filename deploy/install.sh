@@ -72,9 +72,11 @@ require_docker_compose() {
 
 literal_compose_project() {
   # Consider only an unambiguous single-line value when there is no unprivileged CLI.
+  # Reject bytes outside this grammar before checking for an opening quote.
   LC_ALL=C awk '
     { sub(/\r$/, "") }
     /^[[:blank:]]*(#|$)/ { next }
+    /[^[:print:]\t]/ { invalid = 1; exit }
     {
       sub(/^[[:blank:]]*(export[[:blank:]]+)?/, "")
       if ($0 !~ /^[A-Za-z_][A-Za-z0-9_.-]*[[:blank:]]*([=:]|$)/) { invalid = 1; exit }

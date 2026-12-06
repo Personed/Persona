@@ -222,6 +222,10 @@ test("Docker Compose through sudo rejects ambiguous dotenv projects", async (t) 
 			"OTHER='first line\nCOMPOSE_PROJECT_NAME=persona-prod\nlast line'\n",
 		],
 		[
+			"non-ASCII whitespace before a quoted value",
+			"LABEL=\u00a0'first line\nCOMPOSE_PROJECT_NAME=persona-prod\nTAIL=last line'\n",
+		],
+		[
 			"empty environment override",
 			"COMPOSE_PROJECT_NAME=persona-prod\n",
 			{ COMPOSE_PROJECT_NAME: "" },
