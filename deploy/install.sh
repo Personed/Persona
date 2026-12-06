@@ -84,15 +84,16 @@ if [ -z "$project" ] && [ -n "$compose_env" ]; then
   if ! find_compose_cli; then
     if [ "$engine" = docker ]; then
       require_docker_compose
-      compose_cli=run_docker
-    else
-      if ! command -v kiri >/dev/null 2>&1; then
-        sh deploy/install-kiri.sh
-      fi
-      if ! find_compose_cli; then
-        echo 'Docker Compose CLI not found. Install the full Kiri package or Docker Compose.' >&2
-        exit 1
-      fi
+      # sudo can change variables used to expand the project name, such as USER.
+      echo 'Set COMPOSE_PROJECT_NAME explicitly when Docker Compose is available only through sudo.' >&2
+      exit 1
+    fi
+    if ! command -v kiri >/dev/null 2>&1; then
+      sh deploy/install-kiri.sh
+    fi
+    if ! find_compose_cli; then
+      echo 'Docker Compose CLI not found. Install the full Kiri package or Docker Compose.' >&2
+      exit 1
     fi
   fi
   configuration=$("$compose_cli" compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)

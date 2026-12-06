@@ -41,10 +41,15 @@ printf '%s %s\\n' "$engine" "$*" >>"$TEST_ROOT/calls"
 case "$*" in
   'compose version') exit 0 ;;
   "compose --env-file deploy/.env -f deploy/compose.yaml config --no-env-resolution")
-    printf 'name: persona-prod\\n'; exit 0 ;;
+    if grep -Fx 'COMPOSE_PROJECT_NAME=persona-\${USER}' "$TEST_ROOT/deploy/.env" >/dev/null; then
+      printf 'name: persona-%s\\n' "$USER"
+    else
+      printf 'name: persona-prod\\n'
+    fi
+    exit 0 ;;
   'info --format {{.OSType}}') printf 'linux\\n'; exit 0 ;;
   *' compose '*) exit 2 ;;
-  'compose --project-name persona-prod -f deploy/compose.yaml --env-file deploy/.env '*)
+  'compose --project-name persona-'*' -f deploy/compose.yaml --env-file deploy/.env '*)
     case "$*" in
       *' up -d --wait --wait-timeout 120') exit "\${UP_STATUS:-0}" ;;
       *' cp app:/data/owner-code '*) exit 1 ;;
@@ -59,7 +64,7 @@ esac
       mode: 0o700,
     });
   shim("id", `printf '%s\\n' "\${TEST_UID:-0}"`);
-  shim("sudo", 'TEST_SUDO=1 exec "$@"');
+  shim("sudo", 'USER=root TEST_SUDO=1 exec "$@"');
   shim("sleep", "exit 0");
   shim("curl", `exit "\${HTTP_STATUS:-0}"`);
   shim("systemctl", ': > "$TEST_ROOT/kiri.sock"');
@@ -111,11 +116,17 @@ chmod +x "$TEST_ROOT/bin/docker" "$TEST_ROOT/bin/kiri"
   };
   const installBundledCompose = () =>
     shim("bundled-compose", 'engine=bundled; . "$TEST_ROOT/compose-cli"');
+  const interpolateUser = () =>
+    writeFileSync(
+      join(dir, "deploy/.env"),
+      "COMPOSE_PROJECT_NAME=persona-${USER}\n",
+    );
   return {
     dir,
     run,
     install,
     installBundledCompose,
+    interpolateUser,
     state,
     calls: () => readFileSync(log, "utf8"),
   };
@@ -161,24 +172,45 @@ test("bundled Compose resolves dotenv before Docker deploys through sudo", (t) =
   const f = fixture(t);
   f.install();
   f.installBundledCompose();
-  const result = f.run({ PERSONA_DEPLOY_ENGINE: "docker", TEST_UID: "1000" });
+  f.interpolateUser();
+  const result = f.run({
+    PERSONA_DEPLOY_ENGINE: "docker",
+    TEST_UID: "1000",
+    USER: "prod",
+  });
   assert.equal(result.status, 0, result.stderr);
   assert.match(
     f.calls(),
     /^bundled compose version\nbundled compose --env-file deploy\/\.env .*config --no-env-resolution\ndocker compose version\ndocker info/m,
   );
   assert.equal(readFileSync(f.state, "utf8"), "docker\n");
+  assert.equal(
+    existsSync(join(f.dir, "data/deploy-engines/persona-root")),
+    false,
+  );
 });
 
-test("Docker Compose through sudo can also resolve dotenv", (t) => {
+test("Docker Compose through sudo needs an explicit project when no unprivileged CLI can parse dotenv", (t) => {
   const f = fixture(t);
   f.install();
-  const result = f.run({ PERSONA_DEPLOY_ENGINE: "docker", TEST_UID: "1000" });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(
-    f.calls(),
-    /^docker compose version\ndocker compose --env-file deploy\/\.env .*config --no-env-resolution/m,
+  f.interpolateUser();
+  const env = {
+    PERSONA_DEPLOY_ENGINE: "docker",
+    TEST_UID: "1000",
+    USER: "prod",
+  };
+  const result = f.run(env);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Set COMPOSE_PROJECT_NAME/);
+  assert.doesNotMatch(f.calls(), /config --no-env-resolution|\bbuild\b/);
+  assert.equal(
+    existsSync(join(f.dir, "data/deploy-engines/persona-root")),
+    false,
   );
+
+  const explicit = f.run({ ...env, COMPOSE_PROJECT_NAME: "persona-prod" });
+  assert.equal(explicit.status, 0, explicit.stderr);
+  assert.match(f.calls(), /docker compose --project-name persona-prod/);
   assert.equal(readFileSync(f.state, "utf8"), "docker\n");
 });
 
