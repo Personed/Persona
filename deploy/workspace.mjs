@@ -58,8 +58,12 @@ while (!closing) {
       timeout: remaining,
       killSignal: "SIGKILL",
     });
+    children.add(check);
     check.once("error", () => resolve(false));
-    check.once("exit", (code) => resolve(code === 0));
+    check.once("close", (code) => {
+      children.delete(check);
+      resolve(code === 0);
+    });
   });
   if (ready) break;
   await delay(100);
