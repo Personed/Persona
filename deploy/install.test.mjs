@@ -24,7 +24,11 @@ function fixture(t) {
     // Stub host sockets with files, so this never needs a daemon or privileges.
     .replaceAll("[ -S ", "[ -f ")
     .replaceAll("/run/kiri/docker.sock", join(dir, "kiri.sock"))
-    .replaceAll("/var/run/docker.sock", join(dir, "docker.sock"));
+    .replaceAll("/var/run/docker.sock", join(dir, "docker.sock"))
+    .replaceAll(
+      "/usr/libexec/kiri/bin/docker",
+      join(dir, "bin/bundled-compose"),
+    );
   writeFileSync(join(dir, "deploy/install.sh"), script);
   writeFileSync(
     join(dir, "deploy/.env"),
@@ -54,12 +58,15 @@ esac
     writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${body}\n`, {
       mode: 0o700,
     });
-  shim("id", "printf '0\\n'");
+  shim("id", `printf '%s\\n' "\${TEST_UID:-0}"`);
+  shim("sudo", 'TEST_SUDO=1 exec "$@"');
   shim("sleep", "exit 0");
   shim("curl", `exit "\${HTTP_STATUS:-0}"`);
   shim("systemctl", ': > "$TEST_ROOT/kiri.sock"');
-  const docker =
-    'if [ "$1" = "--host" ]; then shift 2; fi; engine=docker; . "$TEST_ROOT/compose-cli"';
+  const docker = `
+if [ "\${TEST_UID:-0}" != 0 ] && [ "\${TEST_SUDO:-0}" != 1 ]; then exit 1; fi
+if [ "$1" = "--host" ]; then shift 2; fi
+engine=docker; . "$TEST_ROOT/compose-cli"`;
   const kiri =
     '[ -f "$TEST_ROOT/kiri.sock" ] || exit 1; engine=kiri; . "$TEST_ROOT/compose-cli"';
   writeFileSync(
@@ -102,7 +109,16 @@ chmod +x "$TEST_ROOT/bin/docker" "$TEST_ROOT/bin/kiri"
     shim("docker", docker);
     shim("kiri", kiri);
   };
-  return { dir, run, install, state, calls: () => readFileSync(log, "utf8") };
+  const installBundledCompose = () =>
+    shim("bundled-compose", 'engine=bundled; . "$TEST_ROOT/compose-cli"');
+  return {
+    dir,
+    run,
+    install,
+    installBundledCompose,
+    state,
+    calls: () => readFileSync(log, "utf8"),
+  };
 }
 
 test("first Kiri install resolves a dotenv project before starting the daemon", (t) => {
@@ -139,6 +155,41 @@ test("explicit Docker deployment does not install Kiri when Compose is missing",
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /Docker Compose is required/);
   assert.equal(existsSync(join(f.dir, "calls")), false);
+});
+
+test("bundled Compose resolves dotenv before Docker deploys through sudo", (t) => {
+  const f = fixture(t);
+  f.install();
+  f.installBundledCompose();
+  const result = f.run({ PERSONA_DEPLOY_ENGINE: "docker", TEST_UID: "1000" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    f.calls(),
+    /^bundled compose version\nbundled compose --env-file deploy\/\.env .*config --no-env-resolution\ndocker compose version\ndocker info/m,
+  );
+  assert.equal(readFileSync(f.state, "utf8"), "docker\n");
+});
+
+test("Docker Compose through sudo can also resolve dotenv", (t) => {
+  const f = fixture(t);
+  f.install();
+  const result = f.run({ PERSONA_DEPLOY_ENGINE: "docker", TEST_UID: "1000" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    f.calls(),
+    /^docker compose version\ndocker compose --env-file deploy\/\.env .*config --no-env-resolution/m,
+  );
+  assert.equal(readFileSync(f.state, "utf8"), "docker\n");
+});
+
+test("bundled Compose alone does not qualify Docker for deployment", (t) => {
+  const f = fixture(t);
+  f.installBundledCompose();
+  const result = f.run({ PERSONA_DEPLOY_ENGINE: "docker" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Docker Compose is required/);
+  assert.equal(existsSync(f.state), false);
+  assert.doesNotMatch(f.calls(), /install-kiri|\bbuild\b/);
 });
 
 test("a healthy Kiri stack stays selected if only the host HTTP check fails", (t) => {
