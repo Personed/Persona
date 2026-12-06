@@ -51,11 +51,14 @@ func TestHealthRequiresSuccessAtTheRequestedEndpoint(t *testing.T) {
 	defer server.Close()
 
 	var stderr bytes.Buffer
-	if code := Run(t.Context(), []string{"health", server.URL + "/ready"}, io.Discard, &stderr); code != 1 {
+	if code := Run(t.Context(), []string{"health", server.URL + "/ready?key=test-only-value"}, io.Discard, &stderr); code != 1 {
 		t.Fatalf("redirected health check returned %d, want 1", code)
 	}
 	if !strings.Contains(stderr.String(), "returned 302") {
 		t.Errorf("health check output %q does not identify the redirect", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "test-only-value") {
+		t.Error("health check logged a query parameter")
 	}
 	if code := Run(t.Context(), []string{"health", server.URL + "/other"}, io.Discard, &stderr); code != 0 {
 		t.Errorf("direct health check returned %d, want 0", code)

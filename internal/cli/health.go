@@ -35,7 +35,7 @@ func health(ctx context.Context, args []string, _ io.Writer) error {
 	}
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("persona health: %s returned %d", target, response.StatusCode)
+		return fmt.Errorf("persona health: endpoint returned %d", response.StatusCode)
 	}
 	return nil
 }
