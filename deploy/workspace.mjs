@@ -47,13 +47,21 @@ start("Xvfb", [
 ]);
 const deadline = Date.now() + 10000;
 while (!closing) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) {
+    close(1);
+    break;
+  }
   const ready = await new Promise((resolve) => {
-    const check = spawn("xdpyinfo", [], { stdio: "ignore" });
+    const check = spawn("xdpyinfo", [], {
+      stdio: "ignore",
+      timeout: remaining,
+      killSignal: "SIGKILL",
+    });
     check.once("error", () => resolve(false));
     check.once("exit", (code) => resolve(code === 0));
   });
   if (ready) break;
-  if (Date.now() >= deadline) close(1);
   await delay(100);
 }
 if (!closing) {
