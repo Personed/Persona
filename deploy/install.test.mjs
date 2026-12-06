@@ -194,6 +194,7 @@ test("Docker Compose through sudo accepts a literal project from dotenv", async 
 	const env = { PERSONA_DEPLOY_ENGINE: "docker", TEST_UID: "1000" };
 	for (const [name, dotenv] of [
 		["plain", "COMPOSE_PROJECT_NAME=persona-prod # existing project\n"],
+		["accented comment", "COMPOSE_PROJECT_NAME=persona-prod # implantação\n"],
 		["exported", "export COMPOSE_PROJECT_NAME='persona-prod'\r\n"],
 		["colon separator", 'COMPOSE_PROJECT_NAME: "persona-prod"\n'],
 	]) {
@@ -229,6 +230,10 @@ test("Docker Compose through sudo rejects ambiguous dotenv projects", async (t) 
 			"empty environment override",
 			"COMPOSE_PROJECT_NAME=persona-prod\n",
 			{ COMPOSE_PROJECT_NAME: "" },
+		],
+		[
+			"tab before inline comment",
+			"COMPOSE_PROJECT_NAME=persona-prod\t# note\n",
 		],
 	]) {
 		await t.test(name, (t) => {
