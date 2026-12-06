@@ -45,9 +45,9 @@ start("Xvfb", [
   "-noreset",
   "-ac",
 ]);
-const deadline = Date.now() + 10000;
+const deadline = performance.now() + 10_000;
 while (!closing) {
-  const remaining = deadline - Date.now();
+  const remaining = Math.ceil(deadline - performance.now());
   if (remaining <= 0) {
     close(1);
     break;
@@ -65,7 +65,7 @@ while (!closing) {
       resolve(code === 0);
     });
   });
-  if (ready) break;
+  if (ready && performance.now() < deadline) break;
   await delay(100);
 }
 if (!closing) {

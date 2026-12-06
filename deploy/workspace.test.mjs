@@ -51,6 +51,26 @@ test("a stuck X readiness probe cannot start the desktop after the deadline", as
   assert.equal(existsSync(started), false);
 });
 
+test("a wall-clock adjustment does not shorten the X readiness deadline", async (t) => {
+  const { root, started, env } = await fixture(
+    t,
+    'if [ -f "$WORKSPACE_TEST_PROBE_PID" ]; then exit 0; fi\n' +
+      ': > "$WORKSPACE_TEST_PROBE_PID"\nexit 1',
+  );
+  const clock = join(root, "clock.mjs");
+  await writeFile(
+    clock,
+    'import { existsSync } from "node:fs";\n' +
+      'const originalNow = Date.now;\n' +
+      'Date.now = () => originalNow() + (existsSync(process.env.WORKSPACE_TEST_PROBE_PID) ? 60_000 : 0);\n',
+  );
+  await assert.rejects(
+    run(process.execPath, ["--import", clock, workspaceScript], { timeout: 20_000, env }),
+    { code: 1 },
+  );
+  assert.equal(existsSync(started), true);
+});
+
 test("workspace shutdown waits for its active readiness probe", { timeout: 10_000 }, async (t) => {
   const { root, probePid, env } = await fixture(
     t,
