@@ -1,6 +1,15 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+usage() {
+  echo "usage: sh deploy/install.sh [node|go]" >&2
+  exit 2
+}
+
+if [ "$#" -gt 1 ]; then
+  usage
+fi
+
 # `install.sh go` deploys the opt-in Go image (deploy/go.Dockerfile); the Node
 # service stays the default while the Go backend finishes the app RPCs.
 case "${1:-node}" in
@@ -13,8 +22,7 @@ case "${1:-node}" in
     install="controller install /control /source"
     ;;
   *)
-    echo "usage: sh deploy/install.sh [node|go]" >&2
-    exit 2
+    usage
     ;;
 esac
 

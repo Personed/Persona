@@ -91,8 +91,8 @@ chmod +x "$TEST_ROOT/bin/docker" "$TEST_ROOT/bin/kiri"
     assert.equal(location.status, 0, location.stderr);
     shim(name, `exec "${location.stdout.trim()}" "$@"`);
   }
-  const run = (env = {}) =>
-    spawnSync("sh", ["deploy/install.sh"], {
+  const run = (env = {}, args = []) =>
+    spawnSync("sh", ["deploy/install.sh", ...args], {
       cwd: dir,
       encoding: "utf8",
       timeout: 10_000,
@@ -122,6 +122,14 @@ test("an invalid engine exits before installing a Compose CLI", (t) => {
   const result = f.run({ PERSONA_DEPLOY_ENGINE: "invalid" });
   assert.equal(result.status, 2, result.stderr);
   assert.match(result.stderr, /PERSONA_DEPLOY_ENGINE must be docker or kiri/);
+  assert.equal(existsSync(join(f.dir, "calls")), false);
+});
+
+test("unexpected installer arguments return a usage error before any deployment work", (t) => {
+  const f = fixture(t);
+  const result = f.run({}, ["node", "unexpected"]);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /usage: sh deploy\/install.sh/);
   assert.equal(existsSync(join(f.dir, "calls")), false);
 });
 
