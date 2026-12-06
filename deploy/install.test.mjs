@@ -116,16 +116,15 @@ chmod +x "$TEST_ROOT/bin/docker" "$TEST_ROOT/bin/kiri"
   };
   const installBundledCompose = () =>
     shim("bundled-compose", 'engine=bundled; . "$TEST_ROOT/compose-cli"');
+  const dotenv = (contents) => writeFileSync(join(dir, "deploy/.env"), contents);
   const interpolateUser = () =>
-    writeFileSync(
-      join(dir, "deploy/.env"),
-      "COMPOSE_PROJECT_NAME=persona-${USER}\n",
-    );
+    dotenv("COMPOSE_PROJECT_NAME=persona-${USER}\n");
   return {
     dir,
     run,
     install,
     installBundledCompose,
+    dotenv,
     interpolateUser,
     state,
     calls: () => readFileSync(log, "utf8"),
@@ -188,6 +187,51 @@ test("bundled Compose resolves dotenv before Docker deploys through sudo", (t) =
     existsSync(join(f.dir, "data/deploy-engines/persona-root")),
     false,
   );
+});
+
+test("Docker Compose through sudo accepts a literal project from dotenv", async (t) => {
+  const env = { PERSONA_DEPLOY_ENGINE: "docker", TEST_UID: "1000" };
+  for (const [name, dotenv] of [
+    ["plain", "COMPOSE_PROJECT_NAME=persona-prod # existing project\n"],
+    ["exported", "export COMPOSE_PROJECT_NAME='persona-prod'\r\n"],
+    ["colon separator", 'COMPOSE_PROJECT_NAME: "persona-prod"\n'],
+  ]) {
+    await t.test(name, (t) => {
+      const f = fixture(t);
+      f.install();
+      f.dotenv(dotenv);
+      const result = f.run(env);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(f.calls(), /docker compose --project-name persona-prod/);
+      assert.doesNotMatch(f.calls(), /config --no-env-resolution/);
+      assert.equal(readFileSync(f.state, "utf8"), "docker\n");
+    });
+  }
+});
+
+test("Docker Compose through sudo rejects ambiguous dotenv projects", async (t) => {
+  const env = { PERSONA_DEPLOY_ENGINE: "docker", TEST_UID: "1000" };
+  for (const [name, dotenv] of [
+    [
+      "duplicate assignments",
+      "COMPOSE_PROJECT_NAME=persona-prod\nCOMPOSE_PROJECT_NAME=persona-other\n",
+    ],
+    [
+      "multiline value",
+      "OTHER='first line\nCOMPOSE_PROJECT_NAME=persona-prod\nlast line'\n",
+    ],
+  ]) {
+    await t.test(name, (t) => {
+      const f = fixture(t);
+      f.install();
+      f.dotenv(dotenv);
+      const result = f.run(env);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /Set COMPOSE_PROJECT_NAME/);
+      assert.doesNotMatch(f.calls(), /config --no-env-resolution|\bbuild\b/);
+      assert.equal(existsSync(f.state), false);
+    });
+  }
 });
 
 test("Docker Compose through sudo needs an explicit project when no unprivileged CLI can parse dotenv", (t) => {

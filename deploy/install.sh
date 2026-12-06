@@ -70,6 +70,39 @@ require_docker_compose() {
   fi
 }
 
+literal_compose_project() {
+  # Consider only an unambiguous single-line value when there is no unprivileged CLI.
+  LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    /^[[:blank:]]*(#|$)/ { next }
+    {
+      sub(/^[[:blank:]]*(export[[:blank:]]+)?/, "")
+      if ($0 !~ /^[A-Za-z_][A-Za-z0-9_.-]*[[:blank:]]*([=:]|$)/) { invalid = 1; exit }
+      key = $0
+      sub(/[[:blank:]=:].*$/, "", key)
+      if (!sub(/^[^=:]*[=:][[:blank:]]*/, "")) $0 = ""
+
+      if ($0 ~ /^["\047]/) {
+        quote = substr($0, 1, 1)
+        $0 = substr($0, 2)
+        closing = index($0, quote)
+        if (!closing || substr($0, 1, closing - 1) ~ /\\/ ||
+            substr($0, closing + 1) !~ /^[[:blank:]]*(#.*)?$/) { invalid = 1; exit }
+        $0 = substr($0, 1, closing - 1)
+      } else {
+        sub(/[[:blank:]]+#.*$/, "")
+        sub(/[[:blank:]]+$/, "")
+      }
+
+      if (key == "COMPOSE_PROJECT_NAME") {
+        if (++found != 1 || $0 !~ /^[a-z0-9][a-z0-9_-]*$/) { invalid = 1; exit }
+        name = $0
+      }
+    }
+    END { if (invalid || found != 1) exit 1; print name }
+  ' "$1"
+}
+
 compose_env=
 if [ -f deploy/.env ]; then
   # The existing Compose project directory is deploy/.
@@ -84,27 +117,31 @@ if [ -z "$project" ] && [ -n "$compose_env" ]; then
   if ! find_compose_cli; then
     if [ "$engine" = docker ]; then
       require_docker_compose
-      # sudo can change variables used to expand the project name, such as USER.
-      echo 'Set COMPOSE_PROJECT_NAME explicitly when Docker Compose is available only through sudo.' >&2
-      exit 1
-    fi
-    if ! command -v kiri >/dev/null 2>&1; then
-      sh deploy/install-kiri.sh
-    fi
-    if ! find_compose_cli; then
-      echo 'Docker Compose CLI not found. Install the full Kiri package or Docker Compose.' >&2
-      exit 1
+      if ! project=$(literal_compose_project "$compose_env"); then
+        echo 'Set COMPOSE_PROJECT_NAME explicitly when Docker Compose is available only through sudo and the dotenv name is not literal.' >&2
+        exit 1
+      fi
+    else
+      if ! command -v kiri >/dev/null 2>&1; then
+        sh deploy/install-kiri.sh
+      fi
+      if ! find_compose_cli; then
+        echo 'Docker Compose CLI not found. Install the full Kiri package or Docker Compose.' >&2
+        exit 1
+      fi
     fi
   fi
-  configuration=$("$compose_cli" compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
-  project=$(printf '%s\n' "$configuration" | awk '
-    /^name: / {
-      name = substr($0, 7)
-      gsub(/^[\047"]|[\047"]$/, "", name)
-      print name
-      exit
-    }')
-  unset configuration
+  if [ -z "$project" ]; then
+    configuration=$("$compose_cli" compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
+    project=$(printf '%s\n' "$configuration" | awk '
+      /^name: / {
+        name = substr($0, 7)
+        gsub(/^[\047"]|[\047"]$/, "", name)
+        print name
+        exit
+      }')
+    unset configuration
+  fi
   if [ -z "$project" ]; then
     echo 'Could not resolve the Compose project name.' >&2
     exit 1
