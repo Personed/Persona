@@ -1,6 +1,15 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+usage() {
+  echo "usage: sh deploy/install.sh [node|go]" >&2
+  exit 2
+}
+
+if [ "$#" -gt 1 ]; then
+  usage
+fi
+
 # `install.sh go` deploys the opt-in Go image (deploy/go.Dockerfile); the Node
 # service stays the default while the Go backend finishes the app RPCs.
 case "${1:-node}" in
@@ -13,9 +22,14 @@ case "${1:-node}" in
     install="controller install /control /source"
     ;;
   *)
-    echo "usage: sh deploy/install.sh [node|go]" >&2
-    exit 2
+    usage
     ;;
+esac
+
+engine=${PERSONA_DEPLOY_ENGINE:-}
+case "$engine" in
+  ''|docker|kiri) ;;
+  *) echo 'PERSONA_DEPLOY_ENGINE must be docker or kiri.' >&2; exit 2 ;;
 esac
 
 as_admin() {
@@ -24,6 +38,71 @@ as_admin() {
   else
     sudo "$@"
   fi
+}
+
+docker_host=unix:///var/run/docker.sock
+
+run_docker() {
+  if [ -w /var/run/docker.sock ]; then
+    env -u DOCKER_CONTEXT docker --host "$docker_host" "$@"
+  else
+    as_admin env -u DOCKER_CONTEXT \
+      "PERSONA_ENGINE_SOCKET=${PERSONA_ENGINE_SOCKET:-/var/run/docker.sock}" \
+      "PERSONA_CONTAINER_ENGINE=docker" docker --host "$docker_host" "$@"
+  fi
+}
+
+find_compose_cli() {
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    compose_cli=docker
+  elif [ -x /usr/libexec/kiri/bin/docker ] &&
+       /usr/libexec/kiri/bin/docker compose version >/dev/null 2>&1; then
+    compose_cli=/usr/libexec/kiri/bin/docker
+  else
+    return 1
+  fi
+}
+
+require_docker_compose() {
+  if ! run_docker compose version >/dev/null 2>&1; then
+    echo 'Docker Compose is required when targeting Docker.' >&2
+    exit 1
+  fi
+}
+
+literal_compose_project() {
+  # Consider only an unambiguous single-line value when there is no unprivileged CLI.
+  LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    /^[[:blank:]]*(#|$)/ { next }
+    {
+      sub(/^[[:blank:]]*(export[[:blank:]]+)?/, "")
+      if ($0 !~ /^[A-Za-z_][A-Za-z0-9_.-]*[[:blank:]]*([=:]|$)/) { invalid = 1; exit }
+      key = $0
+      sub(/[[:blank:]=:].*$/, "", key)
+      if (!sub(/^[^=:]*[=:][[:blank:]]*/, "")) $0 = ""
+
+      if ($0 ~ /^["\047]/) {
+        quote = substr($0, 1, 1)
+        $0 = substr($0, 2)
+        closing = index($0, quote)
+        if (!closing || substr($0, 1, closing - 1) ~ /\\/ ||
+            substr($0, closing + 1) !~ /^[[:blank:]]*(#.*)?$/) { invalid = 1; exit }
+        $0 = substr($0, 1, closing - 1)
+      } else {
+        # Compose can trim whitespace outside this grammar before a quote.
+        if ($0 ~ /^[^[:print:]]/ && $0 ~ /["\047]/) { invalid = 1; exit }
+        sub(/ #.*$/, "")
+        sub(/[[:blank:]]+$/, "")
+      }
+
+      if (key == "COMPOSE_PROJECT_NAME") {
+        if (++found != 1 || $0 !~ /^[a-z0-9][a-z0-9_-]*$/) { invalid = 1; exit }
+        name = $0
+      }
+    }
+    END { if (invalid || found != 1) exit 1; print name }
+  ' "$1"
 }
 
 compose_env=
@@ -37,30 +116,35 @@ project=${COMPOSE_PROJECT_NAME:-}
 if [ -z "$project" ] && [ -n "$compose_env" ]; then
   # Read dotenv through Compose, without using the Kiri wrapper: even
   # "kiri compose config" requires the daemon we have not selected yet.
-  compose_cli=docker
-  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-    if ! command -v kiri >/dev/null 2>&1; then
-      sh deploy/install-kiri.sh
-    fi
-    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-      compose_cli=docker
-    elif [ -x /usr/libexec/kiri/bin/docker ] &&
-         /usr/libexec/kiri/bin/docker compose version >/dev/null 2>&1; then
-      compose_cli=/usr/libexec/kiri/bin/docker
+  if ! find_compose_cli; then
+    if [ "$engine" = docker ]; then
+      require_docker_compose
+      # An exported empty value still takes precedence over the dotenv value.
+      if [ "${COMPOSE_PROJECT_NAME+x}" = x ] || ! project=$(literal_compose_project "$compose_env"); then
+        echo 'Set COMPOSE_PROJECT_NAME explicitly when Compose needs sudo and the project cannot be inferred safely.' >&2
+        exit 1
+      fi
     else
-      echo 'Docker Compose CLI not found. Install the full Kiri package or Docker Compose.' >&2
-      exit 1
+      if ! command -v kiri >/dev/null 2>&1; then
+        sh deploy/install-kiri.sh
+      fi
+      if ! find_compose_cli; then
+        echo 'Docker Compose CLI not found. Install the full Kiri package or Docker Compose.' >&2
+        exit 1
+      fi
     fi
   fi
-  configuration=$("$compose_cli" compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
-  project=$(printf '%s\n' "$configuration" | awk '
-    /^name: / {
-      name = substr($0, 7)
-      gsub(/^[\047"]|[\047"]$/, "", name)
-      print name
-      exit
-    }')
-  unset configuration
+  if [ -z "$project" ]; then
+    configuration=$("$compose_cli" compose --env-file "$compose_env" -f "$compose" config --no-env-resolution)
+    project=$(printf '%s\n' "$configuration" | awk '
+      /^name: / {
+        name = substr($0, 7)
+        gsub(/^[\047"]|[\047"]$/, "", name)
+        print name
+        exit
+      }')
+    unset configuration
+  fi
   if [ -z "$project" ]; then
     echo 'Could not resolve the Compose project name.' >&2
     exit 1
@@ -76,18 +160,6 @@ case "$project" in
 esac
 state_dir=data/deploy-engines
 state_file=$state_dir/$project
-engine=${PERSONA_DEPLOY_ENGINE:-}
-docker_host=unix:///var/run/docker.sock
-
-run_docker() {
-  if [ -w /var/run/docker.sock ]; then
-    env -u DOCKER_CONTEXT docker --host "$docker_host" "$@"
-  else
-    as_admin env -u DOCKER_CONTEXT \
-      "PERSONA_ENGINE_SOCKET=${PERSONA_ENGINE_SOCKET:-/var/run/docker.sock}" \
-      "PERSONA_CONTAINER_ENGINE=docker" docker --host "$docker_host" "$@"
-  fi
-}
 
 run_kiri() {
   if [ -w /run/kiri/docker.sock ]; then
@@ -130,12 +202,15 @@ if [ -z "$engine" ]; then
     echo 'Keeping the existing Persona deployment on Docker.'
   fi
 fi
+if [ "$engine" = docker ]; then
+  if [ /var/run/docker.sock -ef /run/kiri/docker.sock ]; then
+    echo 'Docker is unavailable at its original socket.' >&2
+    exit 1
+  fi
+  require_docker_compose
+fi
 # Stage the selection before changing a service and publish it after Compose
 # reports it healthy. The previous selection survives a failed migration.
-case "$engine" in
-  docker|kiri) ;;
-  *) echo 'PERSONA_DEPLOY_ENGINE must be docker or kiri.' >&2; exit 2 ;;
-esac
 (umask 077; mkdir -p "$state_dir")
 pending=$(mktemp "$state_dir/.engine.XXXXXX")
 owner_code_directory=
@@ -144,10 +219,6 @@ printf '%s\n' "$engine" > "$pending"
 
 case "$engine" in
   docker)
-    if [ /var/run/docker.sock -ef /run/kiri/docker.sock ]; then
-      echo 'Docker is unavailable at its original socket.' >&2
-      exit 1
-    fi
     PERSONA_ENGINE_SOCKET=/var/run/docker.sock
     ;;
   kiri)
