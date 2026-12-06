@@ -117,8 +117,9 @@ if [ -z "$project" ] && [ -n "$compose_env" ]; then
   if ! find_compose_cli; then
     if [ "$engine" = docker ]; then
       require_docker_compose
-      if ! project=$(literal_compose_project "$compose_env"); then
-        echo 'Set COMPOSE_PROJECT_NAME explicitly when Docker Compose is available only through sudo and the dotenv name is not literal.' >&2
+      # An exported empty value still takes precedence over the dotenv value.
+      if [ "${COMPOSE_PROJECT_NAME+x}" = x ] || ! project=$(literal_compose_project "$compose_env"); then
+        echo 'Set COMPOSE_PROJECT_NAME explicitly when Compose needs sudo and the project cannot be inferred safely.' >&2
         exit 1
       fi
     else
