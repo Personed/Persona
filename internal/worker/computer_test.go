@@ -56,6 +56,11 @@ func testComputerDriver() *mcp.Server {
 	})
 	server.AddTool(&mcp.Tool{Name: "hang", InputSchema: object}, func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		clicks.Add(1)
+		if started := os.Getenv("TEST_DESKTOP_HANG_STARTED"); started != "" {
+			if err := os.WriteFile(started, nil, 0o600); err != nil {
+				return nil, err
+			}
+		}
 		<-ctx.Done()
 		return nil, ctx.Err()
 	})
@@ -436,11 +441,13 @@ func TestComputerJournal(t *testing.T) {
 	for name, transport := range targets {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
+			hangStarted := filepath.Join(dir, "hang-started")
 			dial := func() *Client {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
 				client, err := Dial(ctx, transport, Options{WorkDir: dir, ComputerDrivers: map[string]*MCPConfig{
-					"desktop": {Transport: "stdio", Command: executable(t), Args: []string{"computer-driver"}},
+					"desktop": {Transport: "stdio", Command: executable(t), Args: []string{"computer-driver"},
+						Env: map[string]string{"TEST_DESKTOP_HANG_STARTED": hangStarted}},
 				}})
 				if err != nil {
 					t.Fatal(err)
@@ -471,9 +478,30 @@ func TestComputerJournal(t *testing.T) {
 				t.Fatalf("observe = %+v, %v", observed, err)
 			}
 
-			hung, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+			hung, cancel := context.WithTimeout(ctx, 30*time.Second)
+			dispatched := make(chan error, 1)
+			go func() {
+				defer cancel()
+				ticker := time.NewTicker(10 * time.Millisecond)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-hung.Done():
+						dispatched <- hung.Err()
+						return
+					case <-ticker.C:
+						if _, err := os.Stat(hangStarted); !errors.Is(err, os.ErrNotExist) {
+							dispatched <- err
+							return
+						}
+					}
+				}
+			}()
 			_, err = client.Act(hung, ComputerCall{Dir: dir, TaskID: 7, CallID: "b", Action: computer.Action{Service: "desktop", Name: "hang"}})
 			cancel()
+			if dispatchErr := <-dispatched; dispatchErr != nil {
+				t.Fatalf("waiting for desktop action dispatch: %v", dispatchErr)
+			}
 			if code(err) != "COMPUTER_UNCERTAIN" {
 				t.Fatalf("cancelled action: %v", err)
 			}

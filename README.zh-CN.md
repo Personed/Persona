@@ -16,11 +16,11 @@
 
 ### 桌面应用
 
-从源码运行需要安装 **Git**、**Node.js 24+** 和 **pnpm 10.20.0**，然后执行：
+从源码运行需要安装 **Git**、**Node.js 24+**、**pnpm 10.20.0** 和用于构建 Tauri 的 **Rust 工具链**，然后执行：
 
 ```sh
-git clone https://github.com/brandlll-lee/persona.git
-cd persona
+git clone https://github.com/Personed/Persona.git
+cd Persona
 pnpm install --frozen-lockfile
 pnpm desktop
 ```
@@ -159,7 +159,7 @@ pnpm --filter @persona/desktop dist
 
 ## 贡献与社区
 
-通过 [Issues](https://github.com/brandlll-lee/persona/issues) 反馈问题、提出建议。欢迎提交代码、文档和体验改进。如果 Persona 对你有帮助，也欢迎点一颗 Star，让更多人发现它。
+通过 [Issues](https://github.com/Personed/Persona/issues) 反馈问题、提出建议。欢迎提交代码、文档和体验改进。如果 Persona 对你有帮助，也欢迎点一颗 Star，让更多人发现它。
 
 ## 项目许可
 

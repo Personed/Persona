@@ -1,24 +1,26 @@
-<div align="center">
+# Persona
 
-**English** · [简体中文](README.zh-CN.md)
+**Self-hosted AI teammates with their own memory, skills, and work computers.** Keep conversations going across desktop and browser, choose the engine for each Bot, and decide where it works.
 
-**[Quick Start](#quick-start)** · **[Features](#features)** · **[Engines](#choose-an-engine)** · **[Self-Hosting](#self-hosting-and-other-devices)** · **[Development](#development)**
+[Quick start](#quick-start) · [Engines](#choose-an-engine) · [Self-hosting](#self-hosting-and-other-devices) · [Development](#development) · [简体中文](README.zh-CN.md)
 
-</div>
+![Persona desktop chat and Bot settings](docs/assets/persona-hero.jpg)
 
-**Persona is a self-hosted personal AI assistant project that gives you AI teammates for long-term collaboration.** It offers web and desktop apps with support for Codex, Claude Code, Pi, OpenCode, and other engines. Choose your models and work environments. Run it on a local computer or remote server.
-
-Each teammate has its own identity, memory, and skills. Keep the conversation going, and let it use your computer, work with files, browse the web, or complete scheduled tasks.
+| Setup | Start here |
+| --- | --- |
+| Local desktop | [Run the Tauri desktop app](#desktop-app) and create a Bot with a Kiri work container. |
+| Local browser | [Start the Node service](#browser) and connect at `127.0.0.1:4310`. |
+| Server or another device | [Deploy the service and pair a client](#self-hosting-and-other-devices). |
 
 ## Quick Start
 
 ### Desktop app
 
-To run from source, install **Git**, **Node.js 24+**, and **pnpm 10.20.0**. Then run:
+To run from source, install **Git**, **Node.js 24+**, **pnpm 10.20.0**, and a **Rust toolchain** for Tauri. Then run:
 
 ```sh
-git clone https://github.com/brandlll-lee/persona.git
-cd persona
+git clone https://github.com/Personed/Persona.git
+cd Persona
 pnpm install --frozen-lockfile
 pnpm desktop
 ```
@@ -37,7 +39,7 @@ The packaged desktop installer currently targets Windows. macOS and Linux have b
 
 ### Browser
 
-In the same project folder, run:
+From the cloned repository, install Node.js 24+ and pnpm 10.20.0, then run:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -122,7 +124,7 @@ See the [deployment guide](deploy/README.md) for networking, HTTPS, work compute
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-brightgreen)](package.json)
 [![pnpm](https://img.shields.io/badge/pnpm-10.20.0-orange)](package.json)
 
-Rust is the primary target for new core and desktop work. The desktop already uses Tauri and Rust, and there is no Electron client. The existing web UI and default service still use React/TypeScript and Node; Go remains an optional service until its application RPCs reach parity. Migrate those modules incrementally while preserving their API contracts. See [AGENTS.md](AGENTS.md) for module ownership and the development workflow.
+Rust is the primary target for new core and desktop work. The desktop already uses Tauri and Rust, and there is no Electron client. The existing web UI and default service still use React/TypeScript and Node; The [Go service](docs/go-hosting.md) is available for development while its application RPCs reach parity. Migrate those modules incrementally while preserving their API contracts. See [AGENTS.md](AGENTS.md) for module ownership and the development workflow.
 
 <details>
 <summary>Development and test commands</summary>
@@ -157,7 +159,7 @@ Output goes to `apps/desktop/src-tauri/target/release/bundle/nsis`. Local builds
 
 ## Contributing
 
-Report problems and suggest features through [Issues](https://github.com/brandlll-lee/persona/issues). Pull requests for code, documentation, and the user experience are welcome. If Persona is useful to you, a star helps others find it.
+Report problems and suggest features through [Issues](https://github.com/Personed/Persona/issues). Pull requests for code, documentation, and usability improvements are welcome.
 
 ## License
 
