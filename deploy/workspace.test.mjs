@@ -22,6 +22,7 @@ async function fixture(t, probeCommand) {
     Xvfb: "exec sleep 60",
     xdpyinfo: probeCommand,
     openbox: ': > "$WORKSPACE_TEST_STARTED"; exit 1',
+    xcompmgr: "exec sleep 60",
     pcmanfm: "exec sleep 60",
   })) {
     await writeFile(join(root, name), `#!/bin/sh\n${command}\n`, { mode: 0o700 });
@@ -34,6 +35,7 @@ async function fixture(t, probeCommand) {
       ...process.env,
       PATH: `${root}:${process.env.PATH}`,
       DISPLAY: ":99",
+      AT_SPI_BUS: "",
       DBUS_SESSION_BUS_ADDRESS: `unix:path=${root}/bus`,
       XDG_RUNTIME_DIR: join(root, "runtime"),
       WORKSPACE_TEST_STARTED: started,

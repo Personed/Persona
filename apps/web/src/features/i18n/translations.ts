@@ -125,7 +125,7 @@ export const translations: Record<Language, Record<string, string>> = {
     运行模型: "Modelo em execução",
     "选择 Harness 和模型": "Selecionar Harness e modelo",
     "正在保存…": "Salvando…",
-    配置连接: "Configurar conexão",
+    配置连接: "Conectar conta de IA",
     "账号和程序由管理员配置。":
       "Contas e programas são configurados pelo administrador.",
     返回模型: "Voltar aos modelos",
@@ -227,6 +227,8 @@ export const translations: Record<Language, Record<string, string>> = {
     配置工作电脑: "Configurar computador de trabalho",
     安装并连接浏览器: "Instalar e conectar navegador",
     重新检查桌面: "Verificar área de trabalho novamente",
+    启用浏览器: "Ativar navegador",
+    启用桌面: "Ativar área de trabalho",
     浏览器和桌面: "Navegador e área de trabalho",
     允许的操作: "Ações permitidas",
     浏览器模式: "Modo do navegador",
@@ -347,6 +349,14 @@ export const translations: Record<Language, Record<string, string>> = {
     项进行中: "itens em andamento",
     尚未就绪: "ainda não está pronto",
     尚未启用: "ainda não está ativado",
+    "服务正在准备。首次配置可能需要几分钟。":
+      "O serviço está sendo preparado. A primeira configuração pode levar alguns minutos.",
+    "这是一个隔离的空桌面。Bot 打开的窗口会显示在这里。":
+      "Esta é uma área de trabalho isolada e vazia. As janelas abertas pelo Bot aparecem aqui.",
+    "这是此电脑的真实桌面。Bot 打开的窗口会显示在这里。":
+      "Esta é a área de trabalho real deste computador. As janelas abertas pelo Bot aparecem aqui.",
+    "此视图显示 Bot 的当前页面。空白表示 Bot 还没有打开页面。":
+      "Esta visualização mostra a página atual do Bot. Se estiver em branco, o Bot ainda não abriu uma página.",
     启用: "Ativar",
     请联系管理员启用: "Entre em contato com o administrador para ativar ",
     接管: "Assumir controle",
@@ -516,6 +526,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "Bot 的工作环境": "Ambiente de trabalho deste Bot",
     使用服务容器: "Usar contêiner do serviço",
     使用服务电脑: "Usar computador do serviço",
+    服务所在电脑: "Computador do serviço",
+    服务所在容器: "Contêiner do serviço",
     使用这台电脑: "Usar este computador",
     共享隔离电脑: "Computador isolado compartilhado",
     专用隔离电脑: "Computador isolado exclusivo",
@@ -796,7 +808,7 @@ export const translations: Record<Language, Record<string, string>> = {
     运行模型: "Running model",
     "选择 Harness 和模型": "Select Harness and model",
     "正在保存…": "Saving…",
-    配置连接: "Configure connection",
+    配置连接: "Connect AI account",
     "账号和程序由管理员配置。":
       "Accounts and programs are configured by admin.",
     返回模型: "Back to models",
@@ -940,6 +952,8 @@ export const translations: Record<Language, Record<string, string>> = {
       "Connect to a Kiri host with a prepared work environment.",
     "使用 Kiri 管理的工作容器。远程电脑通过 SSH 接入。Bot 的隔离环境包含桌面和 Chromium 浏览器。":
       "Use work containers managed by Kiri. Remote hosts connect over SSH. Each Bot's isolated environment includes a desktop and Chromium browser.",
+    服务所在电脑: "Service computer",
+    服务所在容器: "Service container",
     "准备本地 Kiri 镜像": "Prepare local Kiri images",
     "Kiri 准备未完成。": "Kiri preparation did not complete.",
     "Kiri 位置": "Kiri location",
@@ -990,6 +1004,8 @@ export const translations: Record<Language, Record<string, string>> = {
       "When enabled, screenshots and text are sent to chosen service.",
     "当前服务未配置凭据存储。":
       "Current service has no credentials storage configured.",
+    "这是此电脑的真实桌面。Bot 打开的窗口会显示在这里。":
+      "This is this computer's real desktop. Windows opened by the Bot appear here.",
   },
   "zh-CN": {},
 };

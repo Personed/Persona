@@ -3,8 +3,11 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 
+	"github.com/Personed/Persona/internal/computer"
+	"github.com/Personed/Persona/internal/engine"
 	"github.com/Personed/Persona/internal/engine/pi"
 )
 
@@ -20,6 +23,11 @@ type EngineModel struct {
 // get_available_models.
 type catalogEngine interface {
 	Catalog(ctx context.Context) ([]pi.CatalogModel, error)
+}
+
+type targetCatalogEngine interface {
+	InfoOnTarget(ctx context.Context, target computer.Target, workDir string) (engine.Info, error)
+	CatalogOnTarget(ctx context.Context, target computer.Target, workDir string) ([]pi.CatalogModel, error)
 }
 
 // engineModel is the model mapping of the Pi provider in
@@ -71,8 +79,45 @@ type nativeModel struct {
 // runs in the Go service, and it is authenticated when it lists a model, as the
 // Pi provider in packages/agent/src/harness/providers/pi.ts. A ready result is
 // saved as the Bot's catalog, as inspect in packages/agent/src/harness/connections.ts.
+func computerPointer(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
+func sameComputer(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func (r *Runtime) workspaceComputerID(ctx context.Context, bot int64) string {
+	if r.computerID != nil {
+		id, err := r.computerID(ctx, bot)
+		if err == nil {
+			return id
+		}
+	}
+	if r.workspace == nil {
+		return ""
+	}
+	target, _, err := r.workspace(ctx, bot)
+	if err != nil || target == nil {
+		return ""
+	}
+	info, err := target.Info(ctx)
+	if err != nil {
+		return ""
+	}
+	return info.ID
+}
+
+// Inspect checks the configured engine on the Bot's current work computer.
 func (r *Runtime) Inspect(ctx context.Context, bot int64, config EngineConfig) (EngineInspection, error) {
-	result := r.inspect(ctx, config)
+	computerID := r.workspaceComputerID(ctx, bot)
+	result := r.inspect(ctx, bot, config)
 	// A check the caller abandoned says nothing about the engine.
 	if ctx.Err() != nil {
 		return result, nil
@@ -81,7 +126,7 @@ func (r *Runtime) Inspect(ctx context.Context, bot int64, config EngineConfig) (
 	if r.inspected == nil {
 		r.inspected = map[string]EngineInspection{}
 	}
-	r.inspected[config.Provider] = result
+	r.inspected[fmt.Sprintf("%d:%s:%s", bot, computerID, config.Provider)] = result
 	r.inspectMu.Unlock()
 	if !result.Ready {
 		return result, nil
@@ -91,46 +136,64 @@ func (r *Runtime) Inspect(ctx context.Context, bot int64, config EngineConfig) (
 		if err != nil {
 			return err
 		}
+		computer := computerPointer(computerID)
 		doc.Items = slices.DeleteFunc(doc.Items, func(item nativeModel) bool {
-			return item.BotID == bot && item.ComputerID == nil && item.Provider == config.Provider
+			return item.BotID == bot && sameComputer(item.ComputerID, computer) && item.Provider == config.Provider
 		})
-		doc.Items = append(doc.Items, nativeModel{BotID: bot, Provider: config.Provider, Models: result.Models, Version: result.Version})
+		doc.Items = append(doc.Items, nativeModel{BotID: bot, ComputerID: computer, Provider: config.Provider, Models: result.Models, Version: result.Version})
 		return nil
 	})
 }
 
 // Inspection returns the provider's last Inspect result in this process.
-func (r *Runtime) Inspection(provider string) (EngineInspection, bool) {
+func (r *Runtime) Inspection(ctx context.Context, bot int64, provider string) (EngineInspection, bool) {
+	computerID := r.workspaceComputerID(ctx, bot)
 	r.inspectMu.Lock()
 	defer r.inspectMu.Unlock()
-	result, ok := r.inspected[provider]
+	result, ok := r.inspected[fmt.Sprintf("%d:%s:%s", bot, computerID, provider)]
 	return result, ok
 }
 
 // Catalog is the provider's models for bot: the last Inspect in this process,
 // else the Bot's saved catalog, as catalog in packages/agent/src/harness/connections.ts.
 func (r *Runtime) Catalog(ctx context.Context, bot int64, provider string) ([]EngineModel, *string, error) {
-	if inspected, ok := r.Inspection(provider); ok {
+	if inspected, ok := r.Inspection(ctx, bot, provider); ok {
 		return inspected.Models, inspected.Version, nil
 	}
 	doc, _, err := Snapshot(ctx, r.h, NativeModelsDoc, 0)
 	if err != nil {
 		return nil, nil, err
 	}
+	computer := computerPointer(r.workspaceComputerID(ctx, bot))
 	for _, item := range doc.Items {
-		if item.BotID == bot && item.ComputerID == nil && item.Provider == provider {
+		if item.BotID == bot && sameComputer(item.ComputerID, computer) && item.Provider == provider {
 			return item.Models, item.Version, nil
 		}
 	}
 	return []EngineModel{}, nil, nil
 }
 
-func (r *Runtime) inspect(ctx context.Context, config EngineConfig) EngineInspection {
+func (r *Runtime) inspect(ctx context.Context, bot int64, config EngineConfig) EngineInspection {
 	missing := EngineInspection{Models: []EngineModel{}, Message: "这台工作电脑还未安装此引擎。"}
 	if config.Provider != "pi" || r.engine == nil {
 		return missing
 	}
-	info, err := r.engine.Info(ctx)
+	var target computer.Target
+	workDir := ""
+	targeted, targetEngine := r.engine.(targetCatalogEngine)
+	if targetEngine && r.workspace != nil {
+		var err error
+		if target, workDir, err = r.workspace(ctx, bot); err != nil {
+			return missing
+		}
+	}
+	var info engine.Info
+	var err error
+	if target != nil {
+		info, err = targeted.InfoOnTarget(ctx, target, workDir)
+	} else {
+		info, err = r.engine.Info(ctx)
+	}
 	if err != nil {
 		return missing
 	}
@@ -139,7 +202,12 @@ func (r *Runtime) inspect(ctx context.Context, config EngineConfig) EngineInspec
 		result.Version = &info.Version
 	}
 	if catalog, ok := r.engine.(catalogEngine); ok {
-		models, err := catalog.Catalog(ctx)
+		var models []pi.CatalogModel
+		if target != nil {
+			models, err = targeted.CatalogOnTarget(ctx, target, workDir)
+		} else {
+			models, err = catalog.Catalog(ctx)
+		}
 		if err != nil {
 			return result
 		}
@@ -193,7 +261,7 @@ func (r *Runtime) Configure(ctx context.Context, bot int64, in EngineChange) err
 		return &WorkError{Code: "NOT_IMPLEMENTED", Message: "Go 服务目前只支持 Pi 引擎。"}
 	}
 	// As connections.snapshot, the last check stands in for a new one.
-	connection, ok := r.Inspection(in.Config.Provider)
+	connection, ok := r.Inspection(ctx, bot, in.Config.Provider)
 	if !ok {
 		var err error
 		if connection, err = r.Inspect(ctx, bot, in.Config); err != nil {

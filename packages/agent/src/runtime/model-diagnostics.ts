@@ -166,7 +166,11 @@ export function modelFailure(message: AssistantMessage, reference: string) {
     diagnostic?.details?.requests as RequestEvidence[] | undefined
   )?.at(-1);
   const code = request?.causes?.findLast((item) => item.code)?.code;
-  const status = request?.status;
+  const embedded = message.errorMessage?.match(
+    /"(?:status|code)"\s*:\s*([45]\d\d)/,
+  );
+  const status =
+    request?.status ?? (embedded ? Number(embedded[1]) : undefined);
   const summary =
     status === 401
       ? "模型账号认证失败"

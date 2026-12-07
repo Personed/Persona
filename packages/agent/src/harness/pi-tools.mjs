@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import Type from "typebox";
 export default function (pi) {
   const {
-    url,
+    url: manifestUrl,
     servers = [],
     sequentialFileTools,
   } = JSON.parse(readFileSync(process.env.PERSONA_PI_TOOLS, "utf8"));
+  const url = process.env.PERSONA_PI_MCP_URL ?? manifestUrl;
+  if (!url) throw new Error("PERSONA_PI_MCP_URL is required");
   pi.registerMcpServer("persona", { url, exposure: "direct", timeout: 600 });
   for (const server of servers)
     pi.registerMcpServer(server.name, { url: server.url, exposure: "direct" });

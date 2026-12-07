@@ -1,0 +1,21 @@
+[package]
+name = "persona-evidence"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "Persona execution evidence recorder and content-addressed artifact store"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+crc32fast = "1.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "persona-evidence"
+path = "src/main.rs"

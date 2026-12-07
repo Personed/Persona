@@ -103,16 +103,19 @@ export async function runCommand(
       code === 0
         ? resolve(Buffer.concat(chunks).toString("utf8").trim())
         : reject(
-            new Error(
-              "A etapa de instalação não foi concluída. Verifique a rede e o ambiente e tente novamente.",
-              {
-                cause: {
-                  command,
-                  exitCode: code,
-                  stderr: Buffer.concat(diagnostics).toString("utf8").trim(),
-                },
-              },
-            ),
+            (() => {
+              const stderr = Buffer.concat(diagnostics).toString("utf8").trim();
+              const detail = stderr
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .at(-1)
+                ?.slice(0, 240);
+              return new Error(
+                `A etapa de instalação não foi concluída. Verifique a rede e o ambiente e tente novamente.${detail ? ` Detalhes: ${detail}` : ""}`,
+                { cause: { command, exitCode: code, stderr } },
+              );
+            })(),
           ),
     );
   });

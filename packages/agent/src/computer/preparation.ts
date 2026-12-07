@@ -90,7 +90,10 @@ export class ComputerPreparation {
       );
       const item: ComputerRecord = {
         id,
-        name: mode === "shared" ? "共用隔离电脑" : "独立隔离电脑",
+        name:
+          mode === "shared"
+            ? "Computador isolado compartilhado"
+            : "Computador isolado dedicado",
         config,
         authorized: true,
         scope:

@@ -66,9 +66,18 @@ func containerJSON(t *testing.T, config DockerConfig, running bool, change func(
 	if config.Network != NetworkNone {
 		network = config.Names().Network
 	}
+	environment := []string{}
+	if config.Network == NetworkWeb {
+		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+			environment = append(environment, name+"="+ProxyURL)
+		}
+		for _, name := range []string{"NO_PROXY", "no_proxy"} {
+			environment = append(environment, name+"="+NoProxyURL)
+		}
+	}
 	info := map[string]any{
 		"State":  map[string]any{"Running": running},
-		"Config": map[string]any{"User": SandboxUser, "Image": config.Image, "Labels": map[string]any{specLabel: config.Spec()}},
+		"Config": map[string]any{"User": SandboxUser, "Image": config.Image, "Labels": map[string]any{specLabel: config.Spec()}, "Env": environment},
 		"HostConfig": map[string]any{
 			"Privileged": false, "ReadonlyRootfs": true, "Init": true, "CapDrop": []string{"ALL"}, "CapAdd": nil,
 			"NanoCpus": int64(config.CPUs * 1e9), "Memory": int64(config.MemoryMiB) << 20, "PidsLimit": config.Pids,
@@ -153,6 +162,7 @@ func TestCreateArgumentsIsolate(t *testing.T) {
 		"--pull=never", "--user 1000:1000", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
 		"--init", "--cpus 1.5", "--memory 2048m --memory-swap 2048m", "--pids-limit 256", "--network persona-work",
 		"--mount type=volume,source=persona-work,target=/home/persona", "--env HTTPS_PROXY=" + ProxyURL,
+		"--env NO_PROXY=" + NoProxyURL,
 	} {
 		if !strings.Contains(args, want) {
 			t.Errorf("create arguments lack %q: %s", want, args)
@@ -178,6 +188,20 @@ func TestInspect(t *testing.T) {
 	fake.on(inspectWork, containerJSON(t, config, false, nil))
 	if state, err := d.Inspect(context.Background()); err != nil || state != StateStopped {
 		t.Fatalf("stopped: %v %v", state, err)
+	}
+}
+
+func TestEvidenceFallsBackToImmutableImageID(t *testing.T) {
+	d, fake := newTestDocker(t, testConfig(NetworkRestricted))
+	image := "sha256:2f0ed76cbfac23c25d842c23a47ff6c97ceb282406a168dfa0a840f02a269c53"
+	fake.on(inspectWork, `{"ID":"container-id","Image":"`+image+`"}`)
+	fake.on("docker image inspect --format {{json .RepoDigests}} "+image, `[]`)
+	metadata, err := d.Evidence(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.ContainerID != "container-id" || metadata.ImageDigest != image {
+		t.Fatalf("metadata = %+v", metadata)
 	}
 }
 
@@ -303,11 +327,21 @@ func TestStartFailsClosed(t *testing.T) {
 func TestStopAndRebuild(t *testing.T) {
 	config := testConfig(NetworkNone)
 	d, fake := newTestDocker(t, config)
-	fake.on(lsContainer, "abc")
+	fake.on("docker container ls -aq --filter label=persona.computer=work --filter name=^/persona-work$", "abc")
 	fake.on(inspectWork, containerJSON(t, config, true, nil))
 	fake.on("docker container stop --time 10 persona-work", "")
 	if err := d.Stop(context.Background()); err != nil || !fake.called("docker container stop --time 10 persona-work") {
 		t.Fatalf("Stop: %v %q", err, fake.calls)
+	}
+
+	d, fake = newTestDocker(t, config)
+	fake.on("docker container ls -aq --filter label=persona.computer=work --filter name=^/persona-work$", "abc")
+	fake.on(inspectWork, containerJSON(t, config, true, func(i map[string]any) {
+		i["Config"].(map[string]any)["Image"] = "old-image"
+	}))
+	fake.on("docker container stop --time 10 persona-work", "")
+	if err := d.Stop(context.Background()); err != nil {
+		t.Fatalf("Stop mismatched container: %v", err)
 	}
 
 	d, fake = newTestDocker(t, config)
