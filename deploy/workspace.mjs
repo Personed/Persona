@@ -68,21 +68,21 @@ while (!closing) {
   if (ready && performance.now() < deadline) break;
   await delay(100);
 }
-if (!closing) {
+const atSpiBus = process.env.AT_SPI_BUS;
+if (!closing && atSpiBus) {
   start("/usr/libexec/at-spi-bus-launcher", ["--launch-immediately"]);
-  const bus = process.env.AT_SPI_BUS.replace(/^unix:path=/, "").replace(
-    /,.*/,
-    "",
-  );
-  for (let waited = 0; waited < 5000; waited += 100) {
+  const busPath = atSpiBus.replace(/^unix:path=/, "").replace(/,.*/, "");
+  for (let waited = 0; !closing && waited < 5000; waited += 100) {
     try {
-      await access(bus);
+      await access(busPath);
       break;
     } catch {
       await delay(100);
     }
   }
-  start("/usr/libexec/at-spi2-registryd", []);
+  if (!closing) start("/usr/libexec/at-spi2-registryd", []);
+}
+if (!closing) {
   start("openbox", []);
   start("xcompmgr", ["-c", "-C"]);
   start("pcmanfm", ["--desktop"]);
