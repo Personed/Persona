@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,30 @@ func TestRun(t *testing.T) {
 		if !strings.Contains(stdout.String(), c.stdout) || !strings.Contains(stderr.String(), c.stderr) {
 			t.Errorf("Run(%q) stdout %q stderr %q", c.args, stdout.String(), stderr.String())
 		}
+	}
+}
+
+func TestHealthRequiresSuccessAtTheRequestedEndpoint(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("/ready", http.RedirectHandler("/other", http.StatusFound))
+	mux.HandleFunc("/other", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	var stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"health", server.URL + "/ready?key=test-only-value"}, io.Discard, &stderr); code != 1 {
+		t.Fatalf("redirected health check returned %d, want 1", code)
+	}
+	if !strings.Contains(stderr.String(), "returned 302") {
+		t.Errorf("health check output %q does not identify the redirect", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "test-only-value") {
+		t.Error("health check logged a query parameter")
+	}
+	if code := Run(t.Context(), []string{"health", server.URL + "/other"}, io.Discard, &stderr); code != 0 {
+		t.Errorf("direct health check returned %d, want 0", code)
 	}
 }
 
