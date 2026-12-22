@@ -50,6 +50,11 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
+      - name: Build the evidence recorder
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          cargo +1.95.0 fmt --manifest-path crates/persona-evidence/Cargo.toml --check
+          cargo +1.95.0 build --manifest-path crates/persona-evidence/Cargo.toml --locked
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...

@@ -2,8 +2,13 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -12,7 +17,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/engine"
+	"github.com/Personed/Persona/internal/evidence"
 	"github.com/Personed/Persona/internal/memory"
 	"github.com/Personed/Persona/internal/store"
 	"github.com/Personed/Persona/internal/tools"
@@ -616,5 +623,209 @@ func TestConditionalRoutineStaysOutOfPreview(t *testing.T) {
 	}
 	if preview != "bot instructions" {
 		t.Fatalf("preview = %q", preview)
+	}
+}
+
+func TestEvidenceEventPayloadOmitsDuplicateImageBytes(t *testing.T) {
+	large := strings.Repeat("a", 2048)
+	payload := evidenceEventPayload(json.RawMessage(`{"result":{"content":[{"type":"image","data":"` + large + `"},{"type":"text","text":"ok"}]}}`))
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), large) {
+		t.Fatal("image bytes were duplicated into evidence events")
+	}
+	if !strings.Contains(string(encoded), "evidenceInlineOmittedBytes") || !strings.Contains(string(encoded), "ok") {
+		t.Fatalf("image metadata or text was lost: %s", encoded)
+	}
+
+	nativeRead := evidenceEventPayload(json.RawMessage(`{"type":"tool_execution_end","toolName":"read","result":{"content":[{"type":"image","data":"` + large + `"}]}}`))
+	encoded, err = json.Marshal(nativeRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), large) {
+		t.Fatal("native read image bytes needed as the only evidence copy were omitted")
+	}
+}
+
+type reportProcess struct{}
+
+func (reportProcess) Wait() (int, error) { return 0, nil }
+func (reportProcess) Kill() error        { return nil }
+
+type reportTarget struct {
+	files    map[string][]byte
+	modTimes map[string]int64
+	output   string
+	command  computer.Command
+}
+
+func (t *reportTarget) Info(context.Context) (computer.Info, error) {
+	return computer.Info{OS: "linux"}, nil
+}
+func (t *reportTarget) Start(_ context.Context, command computer.Command) (computer.Process, error) {
+	t.command = command
+	_, _ = io.WriteString(command.Stdout, t.output)
+	return reportProcess{}, nil
+}
+func (t *reportTarget) Stat(_ context.Context, path string) (computer.FileInfo, error) {
+	data, ok := t.files[path]
+	if !ok {
+		return computer.FileInfo{}, fs.ErrNotExist
+	}
+	return computer.FileInfo{Path: path, Size: int64(len(data)), ModTime: t.modTimes[path], Links: 1}, nil
+}
+func (t *reportTarget) ReadFile(_ context.Context, path string) (io.ReadCloser, error) {
+	data, ok := t.files[path]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return io.NopCloser(strings.NewReader(string(data))), nil
+}
+func (t *reportTarget) WriteFile(context.Context, string, io.Reader) error { return nil }
+func (t *reportTarget) Execute(context.Context, computer.Action) (computer.Observation, error) {
+	return computer.Observation{}, nil
+}
+func (t *reportTarget) Observe(context.Context, string) (computer.Observation, error) {
+	return computer.Observation{}, nil
+}
+func (t *reportTarget) Close() error { return nil }
+
+func TestRecordRemoteTestReportsReadsInsideWorkComputer(t *testing.T) {
+	if evidence.DiscoverProgram() == "" {
+		t.Skip("persona-evidence binary is not built")
+	}
+	service := evidence.NewService(t.TempDir(), "")
+	recording, err := service.Start(context.Background(), evidence.ExecutionMeta{BotID: 1, TaskID: 2, Runtime: evidence.RuntimeInfo{Kind: "kiri"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Unix(1000, 0)
+	report := []byte(`<testsuite tests="2"/>`)
+	target := &reportTarget{
+		files:    map[string][]byte{"/work/bots/1/out/junit.xml": report},
+		modTimes: map[string]int64{"/work/bots/1/out/junit.xml": since.UnixMilli() + 1},
+		output:   "/work/bots/1/out/junit.xml\n",
+	}
+	recordRemoteTestReports(context.Background(), recording, target, "/work/bots/1", since)
+	if target.command.Path != "sh" || target.command.Dir != "/work/bots/1" || !slices.Contains(target.command.Args, "/work/bots/1") {
+		t.Fatalf("scan did not run inside the workspace target: %+v", target.command)
+	}
+	if err := recording.Finish("complete", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := evidence.ReadManifest(recording.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(manifest.Artifacts, func(artifact evidence.ArtifactRecord) bool {
+		return artifact.Kind == "test-report" && artifact.Bytes == int64(len(report))
+	}) {
+		t.Fatalf("remote test report missing from manifest: %+v", manifest.Artifacts)
+	}
+}
+
+func TestRecordCommandEvidenceStoresSeparatedOutput(t *testing.T) {
+	if evidence.DiscoverProgram() == "" {
+		t.Skip("persona-evidence binary is not built")
+	}
+	service := evidence.NewService(t.TempDir(), "")
+	recording, err := service.Start(context.Background(), evidence.ExecutionMeta{BotID: 1, TaskID: 3, Runtime: evidence.RuntimeInfo{Kind: "process"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordCommandEvidence(recording, json.RawMessage(`{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"printf hi"}}`))
+	recordCommandEvidence(recording, json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[{"type":"text","text":"hi"}],"details":{"exitCode":0,"stdout":"hi","stderr":"warn"}}}`))
+	if err := recording.Finish("complete", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := evidence.ReadManifest(recording.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]bool{}
+	for _, artifact := range manifest.Artifacts {
+		kinds[artifact.Kind] = true
+	}
+	if !kinds["stdout"] || !kinds["stderr"] {
+		t.Fatalf("separated command output missing: %+v", manifest.Artifacts)
+	}
+	rawEvents, err := os.ReadFile(filepath.Join(recording.Dir(), "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawEvents), `"command_end"`) || !strings.Contains(string(rawEvents), `"exitCode":0`) || !strings.Contains(string(rawEvents), `"outputSeparation":true`) {
+		t.Fatalf("command completion evidence incomplete: %s", rawEvents)
+	}
+}
+
+type captureTarget struct {
+	stageTargetStub
+	data  []byte
+	calls int
+}
+
+type stageTargetStub struct{}
+
+func (stageTargetStub) Info(context.Context) (computer.Info, error) {
+	return computer.Info{OS: "linux"}, nil
+}
+func (stageTargetStub) Start(context.Context, computer.Command) (computer.Process, error) {
+	return nil, errors.New("not implemented")
+}
+func (stageTargetStub) Stat(context.Context, string) (computer.FileInfo, error) {
+	return computer.FileInfo{}, errors.New("not implemented")
+}
+func (stageTargetStub) ReadFile(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("not implemented")
+}
+func (stageTargetStub) WriteFile(context.Context, string, io.Reader) error { return nil }
+func (stageTargetStub) Execute(context.Context, computer.Action) (computer.Observation, error) {
+	return computer.Observation{}, errors.New("not implemented")
+}
+func (stageTargetStub) Observe(context.Context, string) (computer.Observation, error) {
+	return computer.Observation{}, errors.New("not implemented")
+}
+func (stageTargetStub) Close() error { return nil }
+
+func (t *captureTarget) Observe(context.Context, string) (computer.Observation, error) {
+	t.calls++
+	return computer.Observation{Screenshot: &computer.Screenshot{MimeType: "image/png", Data: t.data, Width: 1, Height: 1, Scale: 1}}, nil
+}
+
+func TestEvidenceCaptureRecordsIndependentFrames(t *testing.T) {
+	if evidence.DiscoverProgram() == "" {
+		t.Skip("persona-evidence binary is not built")
+	}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := evidence.NewService(t.TempDir(), "")
+	recording, err := service.Start(context.Background(), evidence.ExecutionMeta{BotID: 1, TaskID: 4, Runtime: evidence.RuntimeInfo{Kind: "process"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &captureTarget{data: png}
+	capture := startEvidenceCapture(target, recording, nil)
+	deadline := time.Now().Add(2 * time.Second)
+	for target.calls == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	capture.close()
+	if target.calls == 0 {
+		t.Fatal("work computer was not independently observed")
+	}
+	if err := recording.Finish("complete", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := evidence.ReadManifest(recording.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(manifest.Artifacts, func(artifact evidence.ArtifactRecord) bool { return artifact.Kind == "screenshot" }) {
+		t.Fatalf("captured frame missing: %+v", manifest.Artifacts)
 	}
 }

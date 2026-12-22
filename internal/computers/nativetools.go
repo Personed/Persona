@@ -129,6 +129,9 @@ func (r *nativeTools) definition(service, name, description string, mutates bool
 	}
 	if input != nil {
 		if schema, err := json.Marshal(input); err == nil {
+			if service == "browser" {
+				schema = stripBrowserSessionSchema(schema)
+			}
 			definition.InputSchema = schema
 		}
 	}
@@ -234,6 +237,9 @@ func (r *nativeTools) journaled(ctx context.Context, service string, call tools.
 		return tools.Result{}, err
 	}
 	arguments, _ := json.Marshal(args)
+	if service == "browser" {
+		arguments = stripBrowserSessionArguments(arguments)
+	}
 	result, err := w.ComputerRequest(ctx, worker.ComputerInput{
 		Action: "call", Service: service, Dir: dir,
 		TaskID: call.TaskID, CallID: callID,
@@ -256,6 +262,54 @@ func (r *nativeTools) restartBrowser(ctx context.Context, call tools.Call) (tool
 		return tools.Result{}, err
 	}
 	return tools.Result{Content: []tools.Content{{Type: "text", Text: "Browser restarted."}}}, nil
+}
+
+// stripBrowserSessionSchema hides agent-browser's session selector. The
+// worker already scopes every driver to the Bot work directory's session;
+// letting the model choose another session starts a second browser on the
+// same Chromium profile and corrupts the singleton lock.
+func stripBrowserSessionSchema(raw json.RawMessage) json.RawMessage {
+	var schema map[string]any
+	if json.Unmarshal(raw, &schema) != nil {
+		return raw
+	}
+	if properties, ok := schema["properties"].(map[string]any); ok {
+		delete(properties, "session")
+	}
+	if required, ok := schema["required"].([]any); ok {
+		kept := required[:0]
+		for _, item := range required {
+			if item != "session" {
+				kept = append(kept, item)
+			}
+		}
+		if len(kept) == 0 {
+			delete(schema, "required")
+		} else {
+			schema["required"] = kept
+		}
+	}
+	encoded, err := json.Marshal(schema)
+	if err != nil {
+		return raw
+	}
+	return encoded
+}
+
+func stripBrowserSessionArguments(raw json.RawMessage) json.RawMessage {
+	var input map[string]any
+	if json.Unmarshal(raw, &input) != nil {
+		return raw
+	}
+	if _, ok := input["session"]; !ok {
+		return raw
+	}
+	delete(input, "session")
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return raw
+	}
+	return encoded
 }
 
 // observeBrowser runs the browser observe composite: the shared page script

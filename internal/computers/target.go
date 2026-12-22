@@ -217,6 +217,16 @@ func (t *Target) workDir(botID int64) string {
 	return t.drv.directory() + "/bots/" + strconv.FormatInt(botID, 10)
 }
 
+// ensureWorkDir creates the local Bot workspace, as index.ts createWorkspace
+// does before the first worker call. Sandbox runtimes create their Bot
+// directory while executing into the container.
+func (t *Target) ensureWorkDir(botID int64) error {
+	if t.drv != nil {
+		return nil
+	}
+	return os.MkdirAll(t.workDir(botID), 0o700)
+}
+
 // transport returns the worker.Transport reaching this computer's worker and
 // the workspace the first call should use. A process target launches
 // `persona worker serve` locally; docker execs into its container; controller
@@ -224,9 +234,8 @@ func (t *Target) workDir(botID int64) string {
 func (t *Target) transport(botID int64) (worker.Transport, string, error) {
 	dir := t.workDir(botID)
 	if t.drv == nil {
-		// index.ts createWorkspace makes the local Bot workspace before the
-		// first worker call; a missing cwd aborts any spawned process.
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		// A missing cwd aborts any spawned process.
+		if err := t.ensureWorkDir(botID); err != nil {
 			return nil, "", err
 		}
 		binary, err := os.Executable()

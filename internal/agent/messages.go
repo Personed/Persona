@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -75,6 +76,8 @@ func decodeMessages(raw json.RawMessage) []modelMessage {
 	return messages
 }
 
+var embeddedStatus = regexp.MustCompile(`"(?:status|code)"\s*:\s*([45][0-9][0-9])`)
+
 // modelFailure is the chat text of a failed model reply, as modelFailure in
 // packages/agent/src/runtime/model-diagnostics.ts.
 func modelFailure(m modelMessage, reference string) string {
@@ -94,6 +97,11 @@ func modelFailure(m modelMessage, reference string) string {
 			}
 		}
 		break
+	}
+	if status == 0 {
+		if match := embeddedStatus.FindStringSubmatch(m.ErrorMessage); len(match) == 2 {
+			status, _ = strconv.Atoi(match[1])
+		}
 	}
 	var summary string
 	switch {

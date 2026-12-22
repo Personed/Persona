@@ -1,7 +1,8 @@
 import type { ChatMessage } from "@persona/agent/messages";
 import { useState } from "react";
-import { translate } from "../i18n/context.tsx";
+import { translate, useI18n } from "../i18n/context.tsx";
 import { Attachments } from "./attachments.tsx";
+import { displayFailure } from "./error-message.tsx";
 import { MessageContent } from "./message-content.tsx";
 import { MessageDetail } from "./message-detail.tsx";
 import { type WorkItem, workStatus } from "./work-state.ts";
@@ -49,6 +50,7 @@ function ToolRecord({
   message?: ChatMessage;
   botId: number;
 }) {
+  const { language } = useI18n();
   const native = message?.native ?? {};
   const input = item.input ?? {};
   const result = object(native.result);
@@ -143,7 +145,10 @@ function ToolRecord({
       ))}
       {Boolean(native.error) && (
         <pre role="alert">
-          {text(object(native.error).message) || text(native.error)}
+          {displayFailure(
+            text(object(native.error).message) || text(native.error),
+            language,
+          )}
         </pre>
       )}
       {native.kind === "edit" &&
@@ -177,6 +182,7 @@ function ToolRecord({
 
 export function WorkEntry({ item, botId }: { item: WorkItem; botId: number }) {
   const [expanded, setExpanded] = useState(Boolean(item.input?.command));
+  const { language } = useI18n();
   const event = item.message.activity;
   const time =
     item.startedAt === undefined ? undefined : new Date(item.startedAt);
@@ -184,6 +190,8 @@ export function WorkEntry({ item, botId }: { item: WorkItem; botId: number }) {
   const preview = text(
     input.description ?? input.file_path ?? input.path ?? input.query,
   );
+  const detail =
+    typeof item.detail === "string" && item.detail ? item.detail : item.label;
   return (
     <li
       className="work-entry"
@@ -257,11 +265,7 @@ export function WorkEntry({ item, botId }: { item: WorkItem; botId: number }) {
           ))}
         </ul>
       ) : (
-        <p>
-          {typeof item.detail === "string" && item.detail
-            ? item.detail
-            : item.label}
-        </p>
+        <p>{item.message.error ? displayFailure(detail, language) : detail}</p>
       )}
       {time && item.kind !== "thinking" && (
         <time dateTime={time.toISOString()} title={time.toLocaleString()}>

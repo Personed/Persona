@@ -1,9 +1,16 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -12,8 +19,10 @@ import (
 	"time"
 
 	"github.com/Personed/Persona/internal/approval"
+	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/engine"
 	"github.com/Personed/Persona/internal/engine/pi"
+	"github.com/Personed/Persona/internal/evidence"
 	"github.com/Personed/Persona/internal/mcpserver"
 	"github.com/Personed/Persona/internal/memory"
 	"github.com/Personed/Persona/internal/routines"
@@ -50,7 +59,16 @@ type RuntimeOptions struct {
 	Memory *memory.Service
 	// Workspace returns the Bot's working directory on its work computer,
 	// where each native session runs; nil leaves the engine's default.
-	Workspace func(ctx context.Context, botID int64) (string, error)
+	Workspace func(ctx context.Context, botID int64) (computer.Target, string, error)
+	// ComputerID reads the Bot's bound computer without starting it. It keeps
+	// read-only model catalog views from waking a stopped computer.
+	ComputerID func(ctx context.Context, botID int64) (string, error)
+	// Evidence records execution proof when the Rust recorder is installed.
+	Evidence *evidence.Service
+	// EvidenceEnvironment describes the real work computer for the proof manifest.
+	EvidenceEnvironment func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
+	// EvidenceComplete receives the evidence directory after a recording finishes.
+	EvidenceComplete func(ctx context.Context, botID, taskID int64, dir string) error
 	// Skills resolves the skills an input selects; nil finds none.
 	Skills SkillLister
 	Now    func() time.Time
@@ -59,15 +77,19 @@ type RuntimeOptions struct {
 // Runtime admits chat input as durable submissions and tasks and runs each
 // task in a native engine session, Runtime in packages/agent/src/runtime.
 type Runtime struct {
-	a         *Agent
-	h         *Harness
-	engine    engine.Engine
-	native    bool
-	tools     tools.Registry
-	approvals *approval.Service
-	memory    *memory.Service
-	workspace func(ctx context.Context, botID int64) (string, error)
-	skills    SkillLister
+	a            *Agent
+	h            *Harness
+	engine       engine.Engine
+	native       bool
+	tools        tools.Registry
+	approvals    *approval.Service
+	memory       *memory.Service
+	workspace    func(ctx context.Context, botID int64) (computer.Target, string, error)
+	computerID   func(ctx context.Context, botID int64) (string, error)
+	evidence     *evidence.Service
+	environment  func(ctx context.Context, botID int64) (evidence.RuntimeInfo, error)
+	evidenceDone func(ctx context.Context, botID, taskID int64, dir string) error
+	skills       SkillLister
 	// inspected holds each engine's last connection check by provider, as
 	// the connection cache in packages/agent/src/harness/connections.ts.
 	inspectMu sync.Mutex
@@ -104,14 +126,220 @@ func NewRuntime(a *Agent, opts RuntimeOptions) *Runtime {
 		registry = tools.NewRegistry()
 	}
 	return &Runtime{a: a, h: a.Harness, engine: opts.Engine, native: opts.Native, tools: registry, approvals: opts.Approvals,
-		memory: opts.Memory, workspace: opts.Workspace, skills: opts.Skills, now: now,
+		memory: opts.Memory, workspace: opts.Workspace, computerID: opts.ComputerID, evidence: opts.Evidence, environment: opts.EvidenceEnvironment,
+		evidenceDone: opts.EvidenceComplete, skills: opts.Skills, now: now,
 		stopping: map[int64]chan struct{}{}, workers: map[int64]*worker{}}
 }
 
 // Native reports whether the runtime serves the engine runtime view.
 func (r *Runtime) Native() bool { return r.native }
 
+// ComputerID reads the current binding without starting the work computer.
+func (r *Runtime) ComputerID(ctx context.Context, botID int64) string {
+	return r.workspaceComputerID(ctx, botID)
+}
+
 func (r *Runtime) ms() int64 { return r.now().UnixMilli() }
+
+func testReportMIME(name string) string {
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".json") {
+		return "application/json"
+	}
+	if name == "lcov.info" {
+		return "text/plain"
+	}
+	return "application/xml"
+}
+
+func storeTestReport(recorder *evidence.Recording, index int, name, workspacePath, mime string, data []byte) bool {
+	ext := filepath.Ext(name)
+	if ext == "" {
+		ext = ".txt"
+	}
+	source, _ := json.Marshal(map[string]any{"workspacePath": filepath.ToSlash(workspacePath)})
+	return recorder.Artifact(evidence.ArtifactMeta{
+		Kind: "test-report", Name: fmt.Sprintf("test-report-%d%s", index, ext), MimeType: mime, Source: source,
+	}, data) == nil
+}
+
+// recordRemoteTestReports finds and reads reports inside the actual work computer.
+func recordRemoteTestReports(ctx context.Context, recorder *evidence.Recording, target computer.Target, root string, since time.Time) {
+	if recorder == nil || target == nil || root == "" {
+		return
+	}
+	script := `root="$1"; since="$2"; find "$root" \( -type d \( -name .git -o -name node_modules -o -name target \) -prune \) -o -type f -size -1048577c -newermt "@$since" \( -iname 'junit*.xml' -o -iname 'report.xml' -o -iname 'coverage-final.json' -o -iname 'lcov.info' \) -print 2>/dev/null | head -n 8`
+	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	process, err := target.Start(probe, computer.Command{
+		Path: "sh", Args: []string{"-c", script, "persona-evidence-find", root, strconv.FormatInt(since.Unix(), 10)},
+		Dir: root, Stdout: &stdout, Stderr: &stderr,
+	})
+	if err == nil {
+		var code int
+		code, err = process.Wait()
+		if err == nil && code != 0 {
+			err = fmt.Errorf("report scan exited %d: %s", code, strings.TrimSpace(stderr.String()))
+		}
+	}
+	if err != nil {
+		_ = recorder.Event("test_report_scan", map[string]any{"status": "failed", "error": err.Error()})
+		return
+	}
+	reports := 0
+	for _, path := range strings.Split(stdout.String(), "\n") {
+		path = strings.TrimSpace(path)
+		if path == "" || reports >= 8 || !strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/") {
+			continue
+		}
+		info, err := target.Stat(ctx, path)
+		if err != nil || info.Dir || info.Symlink || info.Size > 1024*1024 || info.ModTime < since.UnixMilli() {
+			continue
+		}
+		reader, err := target.ReadFile(ctx, path)
+		if err != nil {
+			continue
+		}
+		data, readErr := io.ReadAll(io.LimitReader(reader, 1024*1024+1))
+		_ = reader.Close()
+		if readErr != nil || len(data) > 1024*1024 {
+			continue
+		}
+		name := pathBase(path)
+		workspacePath := strings.TrimPrefix(path, strings.TrimSuffix(root, "/")+"/")
+		if storeTestReport(recorder, reports, name, workspacePath, testReportMIME(name), data) {
+			reports++
+		}
+	}
+	_ = recorder.Event("test_report_scan", map[string]any{"status": "complete", "reports": reports, "workspace": "remote"})
+}
+
+// recordTestReports stores small common test-report files produced in the workspace.
+func recordTestReports(recorder *evidence.Recording, root string, since time.Time) {
+	if recorder == nil || root == "" {
+		return
+	}
+	reports := 0
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if reports >= 8 {
+			return filepath.SkipAll
+		}
+		if err != nil {
+			if entry != nil && entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if name == ".git" || name == "node_modules" || name == "target" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		lower := strings.ToLower(name)
+		report := strings.HasPrefix(lower, "junit") && strings.HasSuffix(lower, ".xml") ||
+			name == "report.xml" || name == "coverage-final.json" || name == "lcov.info"
+		if !report {
+			return nil
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 || info.ModTime().Before(since) {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			relative = name
+		}
+		mime := "application/xml"
+		if strings.HasSuffix(lower, ".json") {
+			mime = "application/json"
+		} else if name == "lcov.info" {
+			mime = "text/plain"
+		}
+		source, _ := json.Marshal(map[string]any{"workspacePath": filepath.ToSlash(relative)})
+		ext := filepath.Ext(name)
+		if ext == "" {
+			ext = ".txt"
+		}
+		if recorder.Artifact(evidence.ArtifactMeta{Kind: "test-report", Name: fmt.Sprintf("test-report-%d%s", reports, ext), MimeType: mime, Source: source}, data) == nil {
+			reports++
+		}
+		return nil
+	})
+}
+
+// workspaceGitCommit records the exact workspace revision when it is a Git checkout.
+func localGitState(ctx context.Context, dir string) workspaceGitState {
+	var state workspaceGitState
+	if dir == "" {
+		return state
+	}
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(probe, "git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return state
+	}
+	state.Commit = strings.TrimSpace(string(out))
+	if len(state.Commit) != 40 {
+		return workspaceGitState{}
+	}
+	status, err := exec.CommandContext(probe, "git", "-C", dir, "status", "--short", "--branch", "-uall").Output()
+	if err == nil {
+		lines := strings.Split(strings.TrimRight(string(status), "\n"), "\n")
+		if len(lines) > 0 {
+			branch, _, _ := strings.Cut(strings.TrimPrefix(lines[0], "## "), "...")
+			state.Branch = branch
+			state.Dirty = len(lines) > 1
+		}
+	}
+	return state
+}
+
+// remoteGitState records workspace revision state inside the actual work computer.
+type workspaceGitState struct {
+	Commit string
+	Branch string
+	Dirty  bool
+}
+
+func remoteGitState(ctx context.Context, target computer.Target, dir string) workspaceGitState {
+	var state workspaceGitState
+	if target == nil || dir == "" {
+		return state
+	}
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var stdout bytes.Buffer
+	process, err := target.Start(probe, computer.Command{Path: "sh", Args: []string{"-c", "git rev-parse HEAD 2>/dev/null && git status --short --branch -uall 2>/dev/null", "persona-git-state"}, Dir: dir, Stdout: &stdout})
+	if err != nil {
+		return state
+	}
+	code, err := process.Wait()
+	if err != nil || code != 0 {
+		return state
+	}
+	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
+	if len(lines) == 0 || len(lines[0]) != 40 {
+		return state
+	}
+	state.Commit = lines[0]
+	if len(lines) > 1 {
+		branch, _, _ := strings.Cut(strings.TrimPrefix(lines[1], "## "), "...")
+		state.Branch = branch
+		state.Dirty = len(lines) > 2
+	}
+	return state
+}
 
 // SendInput is the send procedure's input.
 type SendInput struct {
@@ -655,7 +883,7 @@ func joinInstructions(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), "\n\n")
 }
 
-func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task int64, in taskInput, config EngineConfig, sessionID string, p *projection) string {
+func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task int64, in taskInput, config EngineConfig, sessionID string, p *projection) (failure string) {
 	if r.engine == nil {
 		return "引擎尚未配置。"
 	}
@@ -725,15 +953,110 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	}
 	defer func() { _ = gateway.Close() }()
 	options := engine.SessionOptions{BotID: bot, SessionID: sessionID, SystemPrompt: instructions, Tools: specs,
-		Env: map[string]string{"PERSONA_PI_MCP_URL": gateway.URL}}
+		Env: map[string]string{"PERSONA_PI_MCP_URL": gateway.URL}, MCPGateway: gateway}
+	var workTarget computer.Target
 	if r.workspace != nil {
-		if options.WorkDir, err = r.workspace(ctx, bot); err != nil {
+		if workTarget, options.WorkDir, err = r.workspace(ctx, bot); err != nil {
 			return err.Error()
+		}
+		options.Target = workTarget
+		if info, infoErr := workTarget.Info(ctx); infoErr == nil && info.ID != "" {
+			computerID := info.ID
+			remoteComputer := info.Kind != computer.Local
+			clearSession := false
+			if err := r.h.Commit(ctx, func(tx *Tx) error {
+				doc, err := Edit(tx, EngineDoc, bot)
+				if err != nil {
+					return err
+				}
+				if doc.ComputerID == nil {
+					clearSession = remoteComputer
+				} else if *doc.ComputerID != computerID {
+					clearSession = true
+				}
+				doc.ComputerID = &computerID
+				return nil
+			}); err != nil {
+				return err.Error()
+			}
+			if clearSession {
+				options.SessionID = ""
+			}
 		}
 	}
 	if config.Model != nil {
 		if provider, model, ok := strings.Cut(*config.Model, "/"); ok {
 			options.Model = engine.Model{Provider: provider, ModelID: model}
+		}
+	}
+	var recorder *evidence.Recording
+	if r.evidence != nil {
+		runtimeInfo := evidence.RuntimeInfo{Kind: "process", Workspace: options.WorkDir}
+		var workComputer *evidence.RuntimeInfo
+		if r.environment != nil {
+			if current, envErr := r.environment(ctx, bot); envErr == nil {
+				workComputer = &current
+				runtimeInfo.WorkComputer = workComputer
+			}
+		}
+		limitations := []string{}
+		remoteWorkspace := workComputer != nil && workComputer.Kind != "process"
+		var gitState workspaceGitState
+		if remoteWorkspace {
+			gitState = remoteGitState(ctx, workTarget, options.WorkDir)
+		} else {
+			gitState = localGitState(ctx, options.WorkDir)
+		}
+		gitInfo := &runtimeInfo
+		if workComputer != nil {
+			workComputer.Workspace = options.WorkDir
+			gitInfo = workComputer
+		}
+		gitInfo.GitCommit = gitState.Commit
+		gitInfo.GitBranch = gitState.Branch
+		if gitState.Commit != "" {
+			gitInfo.GitDirty = &gitState.Dirty
+		}
+		if workComputer != nil && workComputer.Kind != "process" {
+			if workComputer.ContainerID == "" {
+				limitations = append(limitations, "container identity is not exposed by the Kiri compatibility layer")
+			} else if workComputer.ImageDigest == "" {
+				limitations = append(limitations, "image digest inspection is unavailable in the Kiri compatibility layer")
+			}
+		}
+		recorder, err = r.evidence.Start(ctx, evidence.ExecutionMeta{BotID: bot, TaskID: task, Runtime: runtimeInfo, Limitations: limitations})
+		if err != nil {
+			return err.Error()
+		}
+		if recorder != nil {
+			startedAt := time.Now()
+			var captureCapabilities map[string]bool
+			if workComputer != nil {
+				captureCapabilities = workComputer.Capabilities
+			}
+			capture := startEvidenceCapture(workTarget, recorder, captureCapabilities)
+			defer func() {
+				if capture != nil {
+					capture.close()
+				}
+				status := "complete"
+				if failure != "" {
+					status = "failed"
+					if failure == "工作已停止。" {
+						status = "cancelled"
+					}
+				}
+				if remoteWorkspace {
+					recordRemoteTestReports(context.WithoutCancel(ctx), recorder, workTarget, options.WorkDir, startedAt)
+				} else {
+					recordTestReports(recorder, options.WorkDir, startedAt)
+				}
+				if err := recorder.Finish(status, nil, failure); err == nil && r.evidenceDone != nil {
+					_ = r.evidenceDone(context.WithoutCancel(ctx), bot, task, recorder.Dir())
+				}
+			}()
+			_ = recorder.Event("execution_start", map[string]any{"botId": bot, "taskId": task, "workDir": options.WorkDir, "model": options.Model})
+			options.Stderr = evidence.StreamWriter{Recording: recorder, Stream: "stderr"}
 		}
 	}
 	session, err := r.engine.Start(ctx, options)
@@ -756,7 +1079,7 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 			return
 		}
 		p.emit(ctx, e)
-	})
+	}, recorder)
 	cursor := "pi:"
 	if c, ok := session.(interface {
 		Checkpoint(context.Context) (string, error)
@@ -776,7 +1099,6 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	p.emit(ctx, map[string]any{"type": "accepted", "id": cursor})
 	p.flush(ctx)
 	go r.steer(bot, w)
-	var failure string
 	select {
 	case failure = <-settled:
 	case <-ctx.Done():
@@ -786,13 +1108,144 @@ func (r *Runtime) executeEngine(ctx context.Context, bot int64, w *worker, task 
 	return failure
 }
 
+// recordCommandEvidence preserves model-invoked shell commands and their exact
+// output when Pi exposes separated streams. Combined output is never relabeled
+// as exact stdout.
+func recordCommandEvidence(recorder *evidence.Recording, raw json.RawMessage) {
+	var frame struct {
+		Type       string          `json:"type"`
+		ToolCallID string          `json:"toolCallId"`
+		ToolName   string          `json:"toolName"`
+		Args       json.RawMessage `json:"args"`
+		Result     json.RawMessage `json:"result"`
+		IsError    bool            `json:"isError"`
+	}
+	if json.Unmarshal(raw, &frame) != nil || (frame.ToolName != "bash" && frame.ToolName != "powershell" && frame.ToolName != "cmd" && frame.ToolName != "sh") {
+		return
+	}
+	if frame.Type == "tool_execution_start" {
+		var args any
+		_ = json.Unmarshal(frame.Args, &args)
+		_ = recorder.Event("command_start", map[string]any{"callId": frame.ToolCallID, "tool": frame.ToolName, "args": args})
+		return
+	}
+	if frame.Type != "tool_execution_end" {
+		return
+	}
+	var result struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Details map[string]any `json:"details"`
+	}
+	_ = json.Unmarshal(frame.Result, &result)
+	text := strings.Builder{}
+	for _, part := range result.Content {
+		if part.Type == "text" {
+			if text.Len() > 0 {
+				text.WriteByte('\n')
+			}
+			text.WriteString(part.Text)
+		}
+	}
+	output := text.String()
+	exitCode, hasExit := numberField(result.Details, "exitCode", "exit_code", "code")
+	stdout, hasStdout := stringField(result.Details, "stdout")
+	stderr, hasStderr := stringField(result.Details, "stderr")
+	artifactIDs := map[string]string{}
+	if hasStdout && stdout != "" {
+		if err := recorder.Artifact(evidence.ArtifactMeta{Kind: "stdout", Name: "command-stdout.txt", MimeType: "text/plain", CallID: frame.ToolCallID}, []byte(stdout)); err == nil {
+			artifactIDs["stdout"] = sha256HexEvidence([]byte(stdout))
+		}
+	}
+	if hasStderr && stderr != "" {
+		if err := recorder.Artifact(evidence.ArtifactMeta{Kind: "stderr", Name: "command-stderr.txt", MimeType: "text/plain", CallID: frame.ToolCallID}, []byte(stderr)); err == nil {
+			artifactIDs["stderr"] = sha256HexEvidence([]byte(stderr))
+		}
+	}
+	combined := !hasStdout && !hasStderr && output != ""
+	if combined {
+		if err := recorder.Artifact(evidence.ArtifactMeta{Kind: "trace", Name: "command-output.txt", MimeType: "text/plain", CallID: frame.ToolCallID}, []byte(output)); err == nil {
+			artifactIDs["combinedOutput"] = sha256HexEvidence([]byte(output))
+		}
+	}
+	payload := map[string]any{
+		"callId": frame.ToolCallID, "tool": frame.ToolName, "failed": frame.IsError,
+		"artifacts": artifactIDs, "outputSeparation": hasStdout || hasStderr,
+	}
+	if hasExit {
+		payload["exitCode"] = exitCode
+	}
+	_ = recorder.Event("command_end", payload)
+}
+
+func numberField(value map[string]any, names ...string) (int, bool) {
+	for _, name := range names {
+		if number, ok := value[name].(float64); ok {
+			return int(number), true
+		}
+	}
+	return 0, false
+}
+
+func stringField(value map[string]any, name string) (string, bool) {
+	text, ok := value[name].(string)
+	return text, ok
+}
+
+func sha256HexEvidence(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// evidenceEventPayload keeps engine ordering and metadata without duplicating
+// image bytes already stored as screenshot artifacts.
+func evidenceEventPayload(frame json.RawMessage) any {
+	var value any
+	if json.Unmarshal(frame, &value) != nil {
+		return map[string]any{"invalidJsonBytes": len(frame)}
+	}
+	preserveNativeImages := false
+	if object, ok := value.(map[string]any); ok {
+		// Pi's native read tool does not pass through the computer evidence registry.
+		// Keep its image bytes inline; computer/MCP screenshots are already artifacts.
+		toolName, _ := object["toolName"].(string)
+		preserveNativeImages = toolName == "read"
+	}
+	var redact func(any)
+	redact = func(current any) {
+		switch item := current.(type) {
+		case map[string]any:
+			if kind, _ := item["type"].(string); kind == "image" && !preserveNativeImages {
+				if data, ok := item["data"].(string); ok && len(data) > 1024 {
+					item["data"] = map[string]any{"evidenceInlineOmittedBytes": len(data)}
+				}
+			}
+			for _, child := range item {
+				redact(child)
+			}
+		case []any:
+			for _, child := range item {
+				redact(child)
+			}
+		}
+	}
+	redact(value)
+	return value
+}
+
 // consume projects the session's Pi frames until the prompt settles, and
 // sends the failure ("" when the answer stopped normally).
-func (r *Runtime) consume(ctx context.Context, session engine.Session, emit func(map[string]any)) <-chan string {
+func (r *Runtime) consume(ctx context.Context, session engine.Session, emit func(map[string]any), recorder *evidence.Recording) <-chan string {
 	settled := make(chan string, 1)
 	go func() {
 		var projection pi.Projection
 		for event := range session.Events() {
+			if recorder != nil {
+				_ = recorder.Event("engine_raw", evidenceEventPayload(event.Data))
+				recordCommandEvidence(recorder, event.Data)
+			}
 			if ctx.Err() != nil {
 				return
 			}
@@ -1306,6 +1759,14 @@ func (r *Runtime) runMemoryReview(ctx context.Context, botID, task int64, in tas
 		through = *in.ReviewThrough
 	}
 	options := engine.SessionOptions{BotID: botID}
+	if r.workspace != nil {
+		target, dir, err := r.workspace(ctx, botID)
+		if err != nil {
+			return err.Error()
+		}
+		options.Target = target
+		options.WorkDir = dir
+	}
 	if config.Model != nil {
 		if provider, model, ok := strings.Cut(*config.Model, "/"); ok {
 			options.Model = engine.Model{Provider: provider, ModelID: model}

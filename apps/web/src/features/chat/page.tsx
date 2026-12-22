@@ -37,7 +37,7 @@ export function ChatPage() {
   if (!bots.selected)
     return (
       <p className="working" role={bots.error ? "alert" : "status"}>
-        {bots.error ?? "正在加载联系人…"}
+        {bots.error ?? chatCopy.loadingContacts}
       </p>
     );
   return (

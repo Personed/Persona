@@ -72,6 +72,9 @@ type Notice struct {
 type Message struct {
 	Notice      *Notice
 	Attachments []Attachment
+	// Standalone keeps a post-completion result outside the active model turn,
+	// so a failed or interrupted turn does not hide its completed attachments.
+	Standalone bool
 }
 
 type chatMessage struct {
@@ -142,9 +145,13 @@ func (s *Service) Deliver(ctx context.Context, call tools.Call, message Message)
 	if err != nil {
 		return err
 	}
+	turnID := engine.ActiveTurn
+	if message.Standalone {
+		turnID = nil
+	}
 	data, err := json.Marshal(chatMessage{
 		ID:          "product:" + strconv.FormatInt(id, 10),
-		TurnID:      engine.ActiveTurn,
+		TurnID:      turnID,
 		Hidden:      hidden,
 		Role:        "toolResult",
 		Content:     []struct{}{},

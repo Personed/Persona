@@ -82,6 +82,28 @@ func (s *Service) Metadata(botID int64, id string) (Attachment, error) {
 	return file, nil
 }
 
+// Store saves bytes as a content-addressed chat file without reading the work
+// computer. Source is optional provenance metadata kept in the file record.
+func (s *Service) Store(botID int64, name string, content []byte, source json.RawMessage) (Attachment, error) {
+	file, err := s.save(botID, name, content, "")
+	if err != nil {
+		return Attachment{}, err
+	}
+	if len(source) == 0 {
+		return file, nil
+	}
+	file.Source = source
+	metadata, err := json.Marshal(file)
+	if err != nil {
+		return Attachment{}, err
+	}
+	directory, err := s.directory(botID, file.ID)
+	if err != nil {
+		return Attachment{}, err
+	}
+	return file, replace(directory, "metadata.json", metadata)
+}
+
 // save stores a content-addressed snapshot. Content lands before metadata, so a
 // readable description always has its bytes.
 func (s *Service) save(botID int64, name string, content []byte, computerID string) (Attachment, error) {

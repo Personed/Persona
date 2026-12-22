@@ -964,3 +964,90 @@ func TestBrowserDaemonExecutable(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserCLICancelKillsInheritedPipeHolder(t *testing.T) {
+	config := &MCPConfig{Transport: "stdio", Command: executable(t), Env: map[string]string{}}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	_, err := browserCLI(ctx, config, "spawn-linger")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("browserCLI error = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("browserCLI waited for an inherited pipe: %s", elapsed)
+	}
+}
+
+func TestComputerCloseServiceKeepsWorker(t *testing.T) {
+	eachComputer(t, func(t *testing.T, dir string, dial func(map[string]*MCPConfig) *Client) {
+		client := dial(nil)
+		ctx := context.Background()
+		before, err := client.Observe(ctx, "browser")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.ComputerRequest(ctx, ComputerInput{Action: "close", Service: "browser", Dir: dir}); err != nil {
+			t.Fatal(err)
+		}
+		after, err := client.Observe(ctx, "browser")
+		if err != nil {
+			t.Fatalf("worker did not reopen the closed browser driver: %v", err)
+		}
+		if text(t, after) == text(t, before) {
+			t.Fatal("close kept the old browser driver")
+		}
+		if code, err := client.Exec(ctx, ExecOptions{Dir: dir, Command: "exit 0"}); err != nil || code != 0 {
+			t.Fatalf("workspace worker closed with the browser driver: code %d, %v", code, err)
+		}
+	})
+}
+
+func TestStaleBrowserLockTarget(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Skip(err)
+	}
+	alive := func(pid int) bool { return pid == 123 }
+	for _, test := range []struct {
+		target string
+		stale  bool
+	}{
+		{host + "-123", false},
+		{host + "-124", true},
+		{host + "-x", true},
+		{"old-container-123", true},
+		{"no-pid", true},
+	} {
+		if got := staleBrowserLockTarget(test.target, alive); got != test.stale {
+			t.Errorf("staleBrowserLockTarget(%q) = %v, want %v", test.target, got, test.stale)
+		}
+	}
+}
+
+func TestBrowserProfileExecutable(t *testing.T) {
+	for _, executable := range []string{"/opt/google/chrome/chrome", "/usr/bin/chromium", "/browsers/headless_shell", `C:\chrome\chrome.exe`} {
+		if !browserProfileExecutable(executable) {
+			t.Fatalf("%s rejected", executable)
+		}
+	}
+	for _, executable := range []string{"/usr/bin/python3", "/tmp/not-chromium-browserd"} {
+		if browserProfileExecutable(executable) {
+			t.Fatalf("%s accepted", executable)
+		}
+	}
+}
+
+func TestBrowserProfileCommand(t *testing.T) {
+	match, helper := browserProfileCommand([]string{"chromium", "--type=zygote", "--user-data-dir=/profile"}, "/profile")
+	if !match || !helper {
+		t.Fatalf("zygote match/helper = %v/%v", match, helper)
+	}
+	match, helper = browserProfileCommand([]string{"chromium", "--user-data-dir", "/profile"}, "/profile")
+	if !match || helper {
+		t.Fatalf("root match/helper = %v/%v", match, helper)
+	}
+	if match, _ = browserProfileCommand([]string{"chromium", "--user-data-dir=/other"}, "/profile"); match {
+		t.Fatal("matched another profile")
+	}
+}

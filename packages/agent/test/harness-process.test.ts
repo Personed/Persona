@@ -191,7 +191,7 @@ async function worker(environment?: Record<string, string>) {
   onTestFinished(async () => {
     await process.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 10 });
-  });
+  }, 30_000);
   return { process, directory, calls };
 }
 

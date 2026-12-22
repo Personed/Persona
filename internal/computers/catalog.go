@@ -579,6 +579,10 @@ func (c *Catalog) Manage(ctx context.Context, id, action string) (View, error) {
 	if err := c.target(*item).manage(ctx, action, requireIdleBound); err != nil {
 		return View{}, err
 	}
+	// Lifecycle operations invalidate every cached worker on this computer.
+	// Close them only after the idle check and lifecycle action succeed so a
+	// rejected stop cannot interrupt the running task it was meant to protect.
+	c.svcs.closeRecord(id)
 	return c.view(ctx, *item)
 }
 
@@ -605,7 +609,7 @@ func (c *Catalog) ServiceSettings(ctx context.Context, botID int64, service stri
 		return nil
 	})
 	if err == nil && !enabled {
-		c.svcs.closeRecord(computerID)
+		c.svcs.closeService(ctx, computerID, botID, service)
 	}
 	return err
 }

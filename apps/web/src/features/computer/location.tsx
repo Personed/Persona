@@ -37,6 +37,8 @@ export function ComputerLocation({
             ? "dedicated"
             : "process",
   );
+  const [manual, setManual] = useState(false);
+  const automatic = autoPrepare && !manual;
   const [local, setLocal] = useState(false);
   const [localKnown, setLocalKnown] = useState(false);
   const request = useRef(crypto.randomUUID());
@@ -62,10 +64,10 @@ export function ComputerLocation({
     onBusyChange?.(true);
     setError("");
     try {
-      if (autoPrepare) setMode("dedicated");
-      if (autoPrepare && !canIsolate)
+      if (automatic) setMode("dedicated");
+      if (automatic && !canIsolate)
         throw new Error(t("每个 Bot 都需要一个独立的 Kiri 工作环境。"));
-      const selectedMode = autoPrepare ? "dedicated" : mode;
+      const selectedMode = automatic ? "dedicated" : mode;
       if (selectedMode !== "process" && local && deployment === "native") {
         const result = await window.personaDesktop?.prepare();
         if (result && !result.ok) throw new Error(result.error);
@@ -91,6 +93,10 @@ export function ComputerLocation({
       request.current = crypto.randomUUID();
       onReady();
     } catch (cause) {
+      if (automatic) {
+        setManual(true);
+        setMode("process");
+      }
       setError(userError(cause, t("电脑准备失败，请重试。")));
     } finally {
       active.current = false;
@@ -101,10 +107,10 @@ export function ComputerLocation({
   const prepareRef = useRef(prepare);
   prepareRef.current = prepare;
   useEffect(() => {
-    if (!autoPrepare || !localKnown || automaticStart.current) return;
+    if (!automatic || !localKnown || automaticStart.current) return;
     automaticStart.current = true;
     void prepareRef.current();
-  }, [autoPrepare, localKnown]);
+  }, [automatic, localKnown]);
   return (
     <form
       className="setup-form"
@@ -114,7 +120,7 @@ export function ComputerLocation({
         await prepare();
       }}
     >
-      {!autoPrepare && (
+      {!automatic && (
         <ChoiceCards
           label={t("Bot 的工作环境")}
           value={mode}
@@ -150,7 +156,7 @@ export function ComputerLocation({
         />
       )}
       <p className="detail-note">
-        {autoPrepare
+        {automatic
           ? t(
               "Persona 会为每个 Bot 自动准备独立的 Kiri 容器，其中包含桌面和浏览器。",
             )
@@ -159,14 +165,14 @@ export function ComputerLocation({
             : t("确认后，将准备镜像。对话仍保存在 Persona。")}
         {!canIsolate && ` ${t("此服务器暂不支持隔离电脑。")}`}
       </p>
-      {autoPrepare && !error && (
+      {automatic && !error && (
         <p role="status">
           {busy
             ? t("正在安装 Kiri 并准备 Bot 容器…")
             : t("正在自动准备 Bot 容器…")}
         </p>
       )}
-      {!autoPrepare && busy && (
+      {!automatic && busy && (
         <p role="status">{t("正在准备环境并绑定 Bot…")}</p>
       )}
       {error && (
@@ -185,7 +191,7 @@ export function ComputerLocation({
             {t("返回")}
           </Button>
         )}
-        {(!autoPrepare || (error && canIsolate)) && (
+        {(!automatic || (error && canIsolate)) && (
           <Button
             type="submit"
             pending={busy}
@@ -193,7 +199,7 @@ export function ComputerLocation({
           >
             {busy
               ? t("准备中…")
-              : autoPrepare
+              : automatic
                 ? t("重试")
                 : mode === "process"
                   ? t("授权并继续")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Personed/Persona/internal/computer"
 	"github.com/Personed/Persona/internal/engine"
 	"github.com/Personed/Persona/internal/localmodels"
 )
@@ -77,7 +79,7 @@ func rawState(t *testing.T, s engine.Session) map[string]any {
 	return state
 }
 
-func pid(s engine.Session) int { return s.(*session).conn.proc.PID() }
+func pid(s engine.Session) int { return s.(*session).conn.proc.(*Process).PID() }
 
 func TestEngineSessionOverRPC(t *testing.T) {
 	e := newTestEngine(t)
@@ -282,7 +284,7 @@ func TestEngineIdleBotsHaveNoProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 		eventsUntil(t, s, "agent_settled")
-		procs = append(procs, s.(*session).conn.proc)
+		procs = append(procs, s.(*session).conn.proc.(*Process))
 		_ = s.Close()
 	}
 	waitFor(t, "idle Pi processes to exit", func() bool {
@@ -381,10 +383,10 @@ func TestWriteToolsFile(t *testing.T) {
 	}
 	data, _ := os.ReadFile(path)
 	var file struct {
-		URL   string            `json:"url"`
+		URL   *string           `json:"url"`
 		Tools []engine.ToolSpec `json:"tools"`
 	}
-	if json.Unmarshal(data, &file) != nil || file.URL != "http://127.0.0.1:9/mcp" || len(file.Tools) != 1 || file.Tools[0].Name != "memory_search" {
+	if json.Unmarshal(data, &file) != nil || file.URL != nil || len(file.Tools) != 1 || file.Tools[0].Name != "memory_search" {
 		t.Fatalf("tools file %s", data)
 	}
 }
@@ -397,5 +399,101 @@ func TestEngineRefusesSessionWithoutGateway(t *testing.T) {
 	e := newTestEngine(t)
 	if _, err := e.Start(context.Background(), engine.SessionOptions{BotID: 1}); err == nil || !strings.Contains(err.Error(), "PERSONA_PI_MCP_URL") {
 		t.Fatalf("start without gateway = %v", err)
+	}
+}
+
+type stageTarget struct {
+	files map[string][]byte
+}
+
+func (t *stageTarget) Info(context.Context) (computer.Info, error) {
+	return computer.Info{OS: "linux", Home: "/home/persona"}, nil
+}
+func (t *stageTarget) Start(context.Context, computer.Command) (computer.Process, error) {
+	return nil, errors.New("not implemented")
+}
+func (t *stageTarget) Stat(_ context.Context, path string) (computer.FileInfo, error) {
+	if path == "/opt/persona/pi-tools.mjs" {
+		return computer.FileInfo{Path: path, Size: 12, Links: 1}, nil
+	}
+	return computer.FileInfo{}, errors.New("not implemented")
+}
+func (t *stageTarget) ReadFile(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("not implemented")
+}
+func (t *stageTarget) WriteFile(_ context.Context, path string, data io.Reader) error {
+	content, err := io.ReadAll(data)
+	if err != nil {
+		return err
+	}
+	if t.files == nil {
+		t.files = map[string][]byte{}
+	}
+	t.files[filepath.ToSlash(path)] = content
+	return nil
+}
+func (t *stageTarget) Execute(context.Context, computer.Action) (computer.Observation, error) {
+	return computer.Observation{}, errors.New("not implemented")
+}
+func (t *stageTarget) Observe(context.Context, string) (computer.Observation, error) {
+	return computer.Observation{}, errors.New("not implemented")
+}
+func (t *stageTarget) Close() error { return nil }
+
+func TestMergeEnvMapForwardsOnlyExplicitProcessEnvironment(t *testing.T) {
+	t.Setenv("PERSONA_PI_FORWARD_ENV", "PERSONA_TEST_PROVIDER_KEY")
+	t.Setenv("PERSONA_TEST_PROVIDER_KEY", "secret-placeholder")
+	t.Setenv("PERSONA_TEST_PRIVATE", "secret-placeholder")
+	merged := mergeEnvMap(nil, map[string]string{"PERSONA_PI_MCP_URL": "http://127.0.0.1/mcp"})
+	if merged["PERSONA_TEST_PROVIDER_KEY"] != "secret-placeholder" {
+		t.Fatal("explicitly forwarded environment variable missing")
+	}
+	if _, ok := merged["PERSONA_TEST_PRIVATE"]; ok {
+		t.Fatal("unlisted service environment variable reached the work computer")
+	}
+	if merged["PERSONA_PI_MCP_URL"] != "http://127.0.0.1/mcp" {
+		t.Fatal("session environment overlay missing")
+	}
+}
+
+func TestPrepareRemoteLaunchStagesInputsOnWorkComputer(t *testing.T) {
+	extension := filepath.Join(t.TempDir(), "pi-tools.mjs")
+	if err := os.WriteFile(extension, []byte("// extension"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := &stageTarget{}
+	options := engine.SessionOptions{
+		BotID:        1,
+		SystemPrompt: "instructions",
+		Tools:        []engine.ToolSpec{{Name: "memory_write", Description: "write"}},
+		Env:          map[string]string{"PERSONA_PI_MCP_URL": "http://127.0.0.1:9999/mcp/remote"},
+	}
+	extensions, sessionDir, promptPath, toolsPath, err := prepareRemoteLaunch(context.Background(), target, "/work/bots/1", options, []string{extension})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionDir != "/home/persona/.persona/pi/bots/1/sessions" || promptPath != "/home/persona/.persona/pi/bots/1/instructions.md" || toolsPath != "/home/persona/.persona/pi/bots/1/persona-tools.json" {
+		t.Fatalf("unexpected remote paths: %q %q %q", sessionDir, promptPath, toolsPath)
+	}
+	if len(extensions) != 1 || !strings.HasPrefix(extensions[0], "/home/persona/.persona/pi/bots/1/extensions/") {
+		t.Fatalf("configured extension was not staged on the work computer: %v", extensions)
+	}
+	if string(target.files[filepath.ToSlash(extensions[0])]) != "// extension" || string(target.files[filepath.ToSlash(promptPath)]) != "instructions" {
+		t.Fatalf("staged file contents missing: %+v", target.files)
+	}
+	var manifest struct {
+		URL   *string `json:"url"`
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(target.files[filepath.ToSlash(toolsPath)], &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.URL != nil || len(manifest.Tools) != 1 || manifest.Tools[0].Name != "memory_write" {
+		t.Fatalf("remote tool manifest incorrect: %+v", manifest)
+	}
+	if _, ok := target.files["/home/persona/.persona/pi/bots/1/sessions/.keep"]; !ok {
+		t.Fatal("session directory was not created")
 	}
 }

@@ -50,6 +50,11 @@ func containerEngineArguments(args []string) []string {
 	return command
 }
 
+// UsesKiri reports whether this configuration reaches the Kiri Docker-compatible runtime.
+func UsesKiri(config DockerConfig) bool {
+	return usesKiri(config)
+}
+
 func usesKiri(config DockerConfig) bool {
 	return config.SSH != nil ||
 		os.Getenv("PERSONA_CONTAINER_ENGINE") == "kiri" ||

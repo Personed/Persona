@@ -30,7 +30,7 @@ import (
 // browser (agent-browser) driver. Dir is the Bot work directory; its .persona
 // folder holds the browser profile and the computer-use journal.
 type ComputerInput struct {
-	Action    string          `json:"action"` // catalog, call, verify, restart, prepare, install, mode, settle, view
+	Action    string          `json:"action"` // catalog, call, verify, restart, close, prepare, install, mode, settle, view
 	Service   string          `json:"service"`
 	Dir       string          `json:"dir"`
 	TaskID    int64           `json:"taskId,omitempty"`
@@ -159,6 +159,13 @@ func (s *server) computer(ctx context.Context, input ComputerInput) (*ComputerRe
 		}
 		defer lane.Unlock()
 		return s.restartBrowser(ctx, input, journal, marker)
+	case "close":
+		lane := s.computerLane(key)
+		if !lane.TryLock() {
+			return nil, errComputerBusy
+		}
+		defer lane.Unlock()
+		return s.closeComputer(ctx, input, key)
 	case "view":
 		return s.view(ctx, input, key, marker)
 	case "prepare", "install", "mode", "settle":
@@ -303,6 +310,29 @@ func (s *server) computer(ctx context.Context, input ComputerInput) (*ComputerRe
 	return &ComputerResult{Result: entry.Result}, nil
 }
 
+// closeComputer ends one service driver without ending the worker that also
+// serves the workspace. A browser close includes its session daemon; desktop
+// teardown is the driver process owned by the MCP session.
+func (s *server) closeComputer(ctx context.Context, input ComputerInput, key string) (*ComputerResult, error) {
+	config, err := driverConfig(input)
+	if err != nil {
+		return nil, err
+	}
+	s.computersMu.Lock()
+	old := s.computers[key]
+	delete(s.computers, key)
+	s.computersMu.Unlock()
+	if old != nil {
+		old.session.close()
+	}
+	if input.Service == "browser" {
+		if err := closeBrowser(ctx, config); err != nil {
+			return nil, err
+		}
+	}
+	return &ComputerResult{}, nil
+}
+
 // restartBrowser closes the Bot browser and its daemon, then reconnects with
 // the same profile. Only this clears an unknown browser outcome.
 func (s *server) restartBrowser(ctx context.Context, input ComputerInput, journal, marker string) (*ComputerResult, error) {
@@ -361,6 +391,10 @@ func closeBrowser(ctx context.Context, config *MCPConfig) error {
 	closing, cancel := context.WithTimeout(ctx, 3*time.Second)
 	_, _ = browserCLI(closing, config, "close")
 	cancel()
+	// Chromium survives the agent-browser daemon in Kiri after a container or
+	// worker restart. It is still this Bot's dedicated browser, so close the
+	// processes using its exact profile before the profile can be reused.
+	defer stopBrowserProfileProcesses(browserProfile(config))
 	if pid == 0 {
 		return nil
 	}
@@ -374,6 +408,42 @@ func closeBrowser(ctx context.Context, config *MCPConfig) error {
 		return err
 	}
 	return codeError("EIO", "the browser daemon did not exit", "")
+}
+
+func browserProfile(config *MCPConfig) string {
+	data, err := os.ReadFile(config.Env["AGENT_BROWSER_CONFIG"])
+	if err != nil {
+		return ""
+	}
+	var settings struct {
+		Profile string `json:"profile"`
+	}
+	if json.Unmarshal(data, &settings) != nil {
+		return ""
+	}
+	return settings.Profile
+}
+
+// browserProfileExecutable confirms the process image is a Chromium-family
+// browser before profile argument matching can authorize process cleanup.
+func browserProfileExecutable(executable string) bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(executable, "\\", "/")))
+	base = strings.TrimSuffix(base, ".exe")
+	return strings.HasPrefix(base, "chrome") || strings.HasPrefix(base, "chromium") || strings.HasPrefix(base, "headless_shell")
+}
+
+// browserProfileCommand reports whether argv belongs to the browser using
+// profile, and whether it is a helper rather than the browser's root process.
+func browserProfileCommand(argv []string, profile string) (match, helper bool) {
+	for index, arg := range argv {
+		if arg == "--user-data-dir="+profile || (arg == "--user-data-dir" && index+1 < len(argv) && argv[index+1] == profile) {
+			match = true
+		}
+		if strings.HasPrefix(arg, "--type=") || strings.Contains(arg, "crashpad") {
+			helper = true
+		}
+	}
+	return match, helper
 }
 
 func waitExit(ctx context.Context, pid int, wait time.Duration) (bool, error) {
@@ -468,17 +538,41 @@ func browserCLI(ctx context.Context, config *MCPConfig, args ...string) ([]byte,
 	if path == "" {
 		return nil, codeError("ENOENT", config.Command+" is not installed for this user", config.Command)
 	}
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := exec.Command(path, args...)
 	cmd.Env = env
+	// The npm launcher can leave its native child holding the output pipes after
+	// the launcher itself is cancelled. Run it in its own tree and kill that tree
+	// on cancellation; CommandContext would wait forever for the inherited pipes.
+	isolate(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var runErr error
+	select {
+	case runErr = <-done:
+	case <-ctx.Done():
+		if cmd.Process != nil {
+			_ = killTree(cmd.Process.Pid)
+		}
+		select {
+		case waitErr := <-done:
+			_ = waitErr
+		case <-time.After(2 * time.Second):
+			return nil, ctx.Err()
+		}
+		return nil, ctx.Err()
+	}
+	if runErr != nil {
 		message := strings.TrimSpace(stderr.String())
 		if message == "" {
 			message = strings.TrimSpace(stdout.String())
 		}
 		if message == "" {
-			message = err.Error()
+			message = runErr.Error()
 		}
 		return stdout.Bytes(), errors.New(message)
 	}
@@ -747,6 +841,10 @@ func driverConfig(input ComputerInput) (*MCPConfig, error) {
 	if err := os.WriteFile(configPath, settings, 0o600); err != nil {
 		return nil, err
 	}
+	// Kiri containers keep the Bot workspace across rebuilds while receiving a
+	// new hostname. Chromium otherwise refuses the retained profile forever
+	// with "profile appears to be in use ... on another computer".
+	clearStaleBrowserProfileLock(filepath.Join(state, "browser"))
 	socket := browserSocketDir(input.Dir)
 	if err := privateSocketDir(socket); err != nil {
 		return nil, err
@@ -760,6 +858,36 @@ func driverConfig(input ComputerInput) (*MCPConfig, error) {
 	config.Env["AGENT_BROWSER_SOCKET_DIR"] = socket
 	config.Env["AGENT_BROWSER_HEADED"] = headed
 	return &config, nil
+}
+
+// clearStaleBrowserProfileLock removes Chromium's singleton links only when
+// their recorded owner cannot be a live browser on this machine. A live owner
+// keeps its lock; removing it would let a second browser share the profile.
+func clearStaleBrowserProfileLock(profile string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	target, err := os.Readlink(filepath.Join(profile, "SingletonLock"))
+	if err != nil || !staleBrowserLockTarget(target, processAlive) {
+		return
+	}
+	for _, name := range []string{"SingletonLock", "SingletonSocket", "SingletonCookie"} {
+		_ = os.Remove(filepath.Join(profile, name))
+	}
+}
+
+func staleBrowserLockTarget(target string, alive func(int) bool) bool {
+	host, err := os.Hostname()
+	if err != nil {
+		return false
+	}
+	separator := strings.LastIndex(target, "-")
+	if separator < 0 || target[:separator] != host {
+		return true
+	}
+	pidText := target[separator+1:]
+	pid, err := strconv.Atoi(pidText)
+	return err != nil || pid < 1 || !alive(pid)
 }
 
 // browserSocketDir is the agent-browser socket directory of a work directory.

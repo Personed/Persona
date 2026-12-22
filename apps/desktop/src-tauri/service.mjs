@@ -14,9 +14,14 @@ import {
 } from "node:fs/promises";
 import { Agent, request } from "node:http";
 import { createServer } from "node:net";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dataDirectory, portable, staticDirectory } from "./layout.mjs";
+import {
+  dataDirectory,
+  portable,
+  runtimeDirectory,
+  staticDirectory,
+} from "./layout.mjs";
 import { stopOwnedChild } from "./stop-child.mjs";
 
 export async function assertNoLinks(path, recursive = false) {
@@ -308,6 +313,26 @@ function serviceCommand() {
   return existsSync(bundled) ? bundled : name;
 }
 
+// The Pi product-tool extension the Go native runtime loads.
+function piToolsEntry() {
+  const bundled = join(
+    runtimeDirectory,
+    "node_modules",
+    "@persona",
+    "agent",
+    "src",
+    "harness",
+    "pi-tools.mjs",
+  );
+  if (existsSync(bundled)) return bundled;
+  return fileURLToPath(
+    new URL(
+      "../../../packages/agent/src/harness/pi-tools.mjs",
+      import.meta.url,
+    ),
+  );
+}
+
 // The oRPC contract the service serves: bundled with the runtime, else the repo.
 function contractDirectory() {
   if (process.env.PERSONA_CONTRACT_DIR) return process.env.PERSONA_CONTRACT_DIR;
@@ -455,15 +480,32 @@ async function startService(directory, retain) {
       "PATHEXT",
     ])
       if (process.env[key]) env[key] = process.env[key];
+    const runtimeBin = join(runtimeDirectory, "node_modules", ".bin");
+    // The Go service launches packaged Pi through node.exe; the Node service
+    // resolves the npm .cmd shim itself. Keep both launch inputs on PATH.
+    env.PATH = [
+      dirname(process.execPath),
+      ...(existsSync(runtimeBin) ? [runtimeBin] : []),
+      env.PATH,
+    ]
+      .filter(Boolean)
+      .join(delimiter);
     if (goService()) {
       // The Go service stops on SIGTERM or stdin EOF; it has no Node IPC channel.
       child = spawn(
         serviceCommand(),
-        ["serve", "--contract", contractDirectory()],
+        [
+          "serve",
+          "--contract",
+          contractDirectory(),
+          "--pi-extension",
+          piToolsEntry(),
+        ],
         {
           env,
           cwd: directory,
           stdio: ["pipe", "pipe", "pipe"],
+          windowsHide: true,
         },
       );
     } else {
@@ -475,6 +517,7 @@ async function startService(directory, retain) {
           cwd: directory,
           execArgv: [],
           stdio: ["ignore", "pipe", "pipe", "ipc"],
+          windowsHide: true,
         },
       );
     }

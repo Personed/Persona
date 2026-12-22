@@ -45,7 +45,7 @@ test("installation commands retain exit diagnostics behind a user-facing error",
     ]),
   ).rejects.toMatchObject({
     message:
-      "A etapa de instalação não foi concluída. Verifique a rede e o ambiente e tente novamente.",
+      "A etapa de instalação não foi concluída. Verifique a rede e o ambiente e tente novamente. Detalhes: fixture command failed",
     cause: {
       command: process.execPath,
       exitCode: 23,

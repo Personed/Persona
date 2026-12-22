@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { access, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { desktopBinary } from "../../../packages/agent/src/harness/desktop-driver.mjs";
 
@@ -73,6 +73,26 @@ export async function buildRuntime(runtime) {
         js: 'import { createRequire as createDesktopRequire } from "node:module"; const require = createDesktopRequire(import.meta.url);',
       },
     });
+  const externalDependencies = {
+    name: "persona-external-dependencies",
+    setup(build) {
+      build.onResolve({ filter: /^[^./]/ }, (args) =>
+        args.path.startsWith("@persona/") || /^[a-zA-Z]:[\\/]/.test(args.path)
+          ? undefined
+          : { path: args.path, external: true },
+      );
+    },
+  };
+  for (const name of ["stack", "install"])
+    await build({
+      entryPoints: [join(root, `packages/hosting/src/${name}.ts`)],
+      outfile: join(runtime, `hosting-${name}.mjs`),
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node24",
+      plugins: [externalDependencies],
+    });
   await writeFile(
     join(runtime, "hosting-instance.mjs"),
     stripTypeScriptTypes(
@@ -124,6 +144,22 @@ export async function buildRuntime(runtime) {
     "squid.conf",
   ])
     await cp(join(root, "deploy", name), join(runtime, "work/deploy", name));
+  for (const name of [
+    "go.mod",
+    "go.sum",
+    "cmd",
+    "internal",
+    "crates/persona-evidence",
+  ]) {
+    const destination = join(runtime, "work", name);
+    await mkdir(dirname(destination), { recursive: true });
+    const sourceRoot = join(root, name);
+    await cp(sourceRoot, destination, {
+      recursive: true,
+      filter: (source) =>
+        relative(sourceRoot, source).split(sep)[0] !== "target",
+    });
+  }
   await cp(
     join(root, "deploy/licenses"),
     join(runtime, "work/deploy/licenses"),

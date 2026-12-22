@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
 import { client } from "../../client.ts";
+import { useI18n } from "../i18n/context.tsx";
 import { userError } from "../user-error.ts";
 
+function localizedComputerName(name: string, t: (value: string) => string) {
+  return name === "服务所在电脑" || name === "服务所在容器" ? t(name) : name;
+}
+
 export function useConnectionContext(botId?: number) {
+  const { t } = useI18n();
   const [target, setTarget] = useState<{
     id: number;
     name: string;
@@ -23,12 +29,16 @@ export function useConnectionContext(botId?: number) {
           return;
         }
         const binding = computers.bindings[String(bot.id)];
+        const computerName = computers.items.find(
+          (item) => item.id === binding?.computerId,
+        )?.name;
         setTarget({
           id: bot.id,
           name: bot.name,
-          computer:
-            computers.items.find((item) => item.id === binding?.computerId)
-              ?.name ?? "Nenhum computador atribuído",
+          computer: localizedComputerName(
+            computerName ?? "Nenhum computador atribuído",
+            t,
+          ),
         });
       },
       (cause) => {
@@ -39,6 +49,6 @@ export function useConnectionContext(botId?: number) {
     return () => {
       current = false;
     };
-  }, [botId]);
+  }, [botId, t]);
   return { target, error };
 }

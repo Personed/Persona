@@ -104,7 +104,7 @@ func (r agentRoutes) profileOf(ctx context.Context, id int64) (any, error) {
 		}
 		entry["version"], entry["models"] = version, models
 		if e.ID == config.Provider {
-			if inspected, ok := r.rt.Inspection(e.ID); ok {
+			if inspected, ok := r.rt.Inspection(ctx, id, e.ID); ok {
 				connection = inspected
 			}
 			for _, m := range models {
@@ -115,9 +115,20 @@ func (r agentRoutes) profileOf(ctx context.Context, id int64) (any, error) {
 		}
 		catalog[i] = entry
 	}
+	currentComputer := r.rt.ComputerID(ctx, id)
+	computerMatches := func(saved *string) bool {
+		if saved == nil {
+			return currentComputer == ""
+		}
+		return *saved == currentComputer
+	}
 	var runtime any
-	if doc.Runtime != nil && doc.ComputerID == nil {
+	if doc.Runtime != nil && computerMatches(doc.ComputerID) {
 		runtime = doc.Runtime
+	}
+	var computer any
+	if currentComputer != "" {
+		computer = currentComputer
 	}
 	view := map[string]any{"provider": config.Provider, "model": config.Model}
 	if config.Options != nil {
@@ -125,7 +136,7 @@ func (r agentRoutes) profileOf(ctx context.Context, id int64) (any, error) {
 	}
 	return map[string]any{
 		"config":     view,
-		"computerId": nil,
+		"computerId": computer,
 		"catalog":    catalog,
 		"connection": connection,
 		"model":      model,
@@ -133,7 +144,7 @@ func (r agentRoutes) profileOf(ctx context.Context, id int64) (any, error) {
 		"runtime":    runtime,
 		"busy":       len(doc.Tasks) > 0,
 		"error":      doc.Error,
-		"prepared":   doc.Prepared && cmp.Or(doc.PreparedComputerID, doc.ComputerID) == nil,
+		"prepared":   doc.Prepared && computerMatches(cmp.Or(doc.PreparedComputerID, doc.ComputerID)),
 		"providers":  engines,
 	}, nil
 }

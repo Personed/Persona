@@ -72,6 +72,10 @@ func processIdentity(ctx context.Context, pid int) (executable string, owned, fo
 	return string(path), identity.Owned, true, nil
 }
 
+// stopBrowserProfileProcesses is a no-op on Windows until profile ownership
+// can be confirmed without a brittle command-line match there.
+func stopBrowserProfileProcesses(string) {}
+
 // killTree ends pid's process tree.
 func killTree(pid int) error {
 	return exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F").Run()
